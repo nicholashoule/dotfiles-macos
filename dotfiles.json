@@ -34,6 +34,12 @@
       "run": ["bash", "home/.local/share/helpers/sh/install-dotnet.sh"],
       "platforms": ["darwin"],
       "creates": ".dotnet/dotnet"
+    },
+    {
+      "name": "vscode",
+      "run": ["bash", "home/.local/share/helpers/sh/install-vscode.sh"],
+      "platforms": ["darwin"],
+      "provides": "code"
     }
   ]
 }

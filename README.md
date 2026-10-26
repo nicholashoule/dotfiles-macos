@@ -18,7 +18,7 @@ manager's Go source, tests, and binaries live in the `homeskillet` repository.
 - **Helpers and setup steps:** a starter `~/.gitconfig` for your identity,
   commit signing, and GitHub and GitLab credentials, a commented `local.zsh` for
   this machine's overrides, and reviewed installers for Homebrew, Oh My Posh,
-  the Brewfile's packages, and the .NET SDK.
+  the Brewfile's packages, the .NET SDK, and VS Code.
 - **Safety:** a pre-commit hook, CI, and `.gitignore` rules that keep secrets
   and personal details out of this public repository, plus regression checks.
 
@@ -125,6 +125,7 @@ running anything.
 | `oh-my-posh` | [install-oh-my-posh.sh](home/.local/share/helpers/sh/install-oh-my-posh.sh): the Homebrew formula, then config auto-reload turned on once | `oh-my-posh` is on PATH or in `~/.local/bin` |
 | `brew-bundle` | [brew-bundle.sh](home/.local/share/helpers/sh/brew-bundle.sh): `brew bundle` on `~/.Brewfile`, installing what is missing and upgrading what is outdated | never; it is offered on every run, because it also updates |
 | `dotnet-sdk` | [install-dotnet.sh](home/.local/share/helpers/sh/install-dotnet.sh): the latest LTS SDK and Microsoft's `dotnet-core-uninstall` into `~/.dotnet` | `~/.dotnet/dotnet` exists |
+| `vscode` | [install-vscode.sh](home/.local/share/helpers/sh/install-vscode.sh): VS Code and its `code` command from Homebrew's `visual-studio-code` cask | `code` is on PATH |
 
 The installers download from the internet, so read each step before approving
 it. The helpers that download save the official installer to a file, check that
@@ -181,6 +182,7 @@ commands:
 | [init-local.sh](home/.local/share/helpers/sh/init-local.sh) | Creates `~/.zshrc.d/local.zsh`, readable only by you and holding only commented examples, unless one exists; `--force` renames an existing one to a timestamped backup and replaces it; `--dry-run` only reports |
 | [brew-bundle.sh](home/.local/share/helpers/sh/brew-bundle.sh) | Installs and upgrades everything `~/.Brewfile` lists; options pass through to `brew bundle`, for example `--no-upgrade` |
 | [install-dotnet.sh](home/.local/share/helpers/sh/install-dotnet.sh) | Installs a .NET SDK with Microsoft's `dotnet-install.sh`: the latest LTS, or the release or version you name, into `~/.dotnet` unless told otherwise, and `dotnet-core-uninstall` beside it |
+| [install-vscode.sh](home/.local/share/helpers/sh/install-vscode.sh) | Installs VS Code and its `code` command from Homebrew's `visual-studio-code` cask, unless `code` is already there; succeeds only when `code --version` runs |
 | [install-homebrew.sh](home/.local/share/helpers/sh/install-homebrew.sh) | Installs Homebrew with its official installer, unless it is already installed |
 | [install-oh-my-posh.sh](home/.local/share/helpers/sh/install-oh-my-posh.sh) | Installs Oh My Posh with Homebrew and turns on config auto-reload |
 
@@ -316,7 +318,7 @@ prompt load only in interactive shells.
 | [opentofu.zsh](home/.zshrc.d/opentofu.zsh) | — | `tofu` completion |
 | [python.zsh](home/.zshrc.d/python.zsh) | — | `uv` and `uvx` completion |
 | [terraform.zsh](home/.zshrc.d/terraform.zsh) | `CHECKPOINT_DISABLE=1`, so no checkpoint calls to HashiCorp | `terraform` completion |
-| [vscode.zsh](home/.zshrc.d/vscode.zsh) | the app's `code` command added to PATH when Homebrew has not linked it | `code_extensions_install` installs the listed extensions that are missing |
+| [vscode.zsh](home/.zshrc.d/vscode.zsh) | the app's `code` command added to PATH when Homebrew has not linked it | `code_extensions_install` installs the listed extensions that are missing; `code_settings_apply` adds telemetry off and the Recommended-section settings to an existing `settings.json` when missing, after its opening `{`, with a backup |
 
 The functions check their arguments and the tools they need, and report a
 problem on stderr with status 2 for incorrect use and 127 for a missing tool.

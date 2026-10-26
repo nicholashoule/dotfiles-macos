@@ -392,6 +392,58 @@ print -s 'git from memory'
 ZSH
 }
 
+# code_settings_apply adds only the missing settings after the opening brace,
+# keeping a value you set and your comments, backs the file up once per change,
+# and changes nothing when all are there. An empty object takes no trailing
+# comma. It refuses a missing file and one whose first line is not {, and extra
+# arguments are a usage error.
+check_code_settings() {
+    local home expected settings_dir
+    home=$(new_home)
+    settings_dir="$home/Library/Application Support/Code/User"
+    mkdir -p "$settings_dir"
+    printf '%s\n' '{' '    // mine' '    "editor.fontSize": 14,' '    "extensions.ignoreRecommendations": false' '}' \
+        >"$settings_dir/settings.json"
+    expected='0|{
+    "telemetry.telemetryLevel": "off",
+    "extensions.showRecommendationsOnlyOnDemand": true,
+    // mine
+    "editor.fontSize": 14,
+    "extensions.ignoreRecommendations": false
+}
+|1|0|1|{
+    "telemetry.telemetryLevel": "off",
+    "extensions.ignoreRecommendations": true,
+    "extensions.showRecommendationsOnlyOnDemand": true
+}
+|1|1|{ "a": 1 }
+|2'
+    expect "code_settings_apply" "$expected" "$home" PATH=/usr/bin:/bin -- "$REPO/home/.zshrc.d/vscode.zsh" <<'ZSH'
+source $1
+settings="$HOME/Library/Application Support/Code/User/settings.json"
+code_settings_apply >/dev/null
+print -rn -- "$?|"
+cat $settings
+backups=($settings.bak.*(N))
+print -rn -- "|$#backups|"
+code_settings_apply >/dev/null
+print -rn -- "$?|"
+backups=($settings.bak.*(N))
+print -rn -- "$#backups|"
+printf '{\n}\n' >$HOME/empty.json
+code_settings_apply $HOME/empty.json >/dev/null
+cat $HOME/empty.json
+code_settings_apply $HOME/missing.json 2>/dev/null
+print -rn -- "|$?|"
+print '{ "a": 1 }' >$HOME/inline.json
+code_settings_apply $HOME/inline.json 2>/dev/null
+print -rn -- "$?|"
+cat $HOME/inline.json
+code_settings_apply a b 2>/dev/null
+print -rn -- "|$?"
+ZSH
+}
+
 # Every helper names its author on an Author line under what it does.
 check_helper_headers() {
     local helper
@@ -894,12 +946,20 @@ cp "$source" "$out"
 STUB
     cat >"$dir/brew/brew" <<'STUB'
 #!/usr/bin/env bash
-# Logs its arguments; --prefix prints $BREW_PREFIX, and install puts a fake
-# oh-my-posh there that logs its arguments too.
+# Logs its arguments; --prefix prints $BREW_PREFIX. Installing the VS Code cask
+# puts a fake code there that prints a version, unless NO_CODE is set; any other
+# install puts a fake oh-my-posh there that logs its arguments.
 printf 'brew %s\n' "$*" >>"$LOG"
-case $1 in
+case $* in
     --prefix) printf '%s\n' "$BREW_PREFIX" ;;
-    install)
+    'install --cask visual-studio-code')
+        if [[ -z ${NO_CODE-} ]]; then
+            mkdir -p "$BREW_PREFIX/bin"
+            printf '#!/usr/bin/env bash\necho 1.0.0\n' >"$BREW_PREFIX/bin/code"
+            chmod +x "$BREW_PREFIX/bin/code"
+        fi
+        ;;
+    install*)
         mkdir -p "$BREW_PREFIX/bin"
         printf '#!/usr/bin/env bash\nprintf "oh-my-posh %%s\\n" "$*" >>"$LOG"\n' >"$BREW_PREFIX/bin/oh-my-posh"
         chmod +x "$BREW_PREFIX/bin/oh-my-posh"
@@ -931,7 +991,7 @@ STUB
 # is installed, and otherwise download the installer to a file, check it, and
 # stop on a failed download before running anything.
 check_homebrew_helpers() {
-    local stubs home status output
+    local stubs home status output dir
     stubs="$TEST_ROOT/stubs"
 
     home=$(new_home)
@@ -967,6 +1027,59 @@ check_homebrew_helpers() {
     [[ $status -eq 0 && $(log_of "$home") == "brew install jandedobbeleer/oh-my-posh/oh-my-posh"$'\n'"brew --prefix"$'\n'"oh-my-posh enable reload" ]] ||
         fail "install-oh-my-posh.sh" "exit status $status: $output; log: $(log_of "$home")"
     pass "install-oh-my-posh.sh installs with brew and enables reload once"
+
+    # install-vscode.sh installs the cask and checks code, does nothing when code
+    # is on PATH, uses the code of an app installed some other way, and stops
+    # when code is missing afterward, when there is no Homebrew, or on extra
+    # arguments.
+    home=$(new_home)
+    status=0
+    output=$(run_helper "$home" "$stubs/brew" install-vscode.sh BREW_PREFIX="$home/brew" \
+        INSTALL_VSCODE_ROOT="$home/root") || status=$?
+    [[ $status -eq 0 && $output == "Installed VS Code: $home/brew/bin/code" &&
+        $(log_of "$home") == "brew install --cask visual-studio-code"$'\n'"brew --prefix" ]] ||
+        fail "install-vscode.sh" "exit status $status: $output; log: $(log_of "$home")"
+    home=$(new_home)
+    mkdir -p "$home/bin"
+    printf '#!/usr/bin/env bash\necho 1.0.0\n' >"$home/bin/code"
+    chmod +x "$home/bin/code"
+    status=0
+    output=$(run_helper "$home" "$home/bin:$stubs/brew" install-vscode.sh INSTALL_VSCODE_ROOT="$home/root") ||
+        status=$?
+    [[ $status -eq 0 && $output == *'already installed'* && -z $(log_of "$home") ]] ||
+        fail "install-vscode.sh, on PATH" "exit status $status: $output"
+    for dir in root/Applications Applications; do
+        home=$(new_home)
+        mkdir -p "$home/$dir/Visual Studio Code.app/Contents/Resources/app/bin"
+        printf '#!/usr/bin/env bash\necho 1.0.0\n' >"$home/$dir/Visual Studio Code.app/Contents/Resources/app/bin/code"
+        chmod +x "$home/$dir/Visual Studio Code.app/Contents/Resources/app/bin/code"
+        status=0
+        output=$(run_helper "$home" "$stubs/brew" install-vscode.sh INSTALL_VSCODE_ROOT="$home/root") || status=$?
+        [[ $status -eq 0 && $output == *"$home/$dir/Visual Studio Code.app"* && -z $(log_of "$home") ]] ||
+            fail "install-vscode.sh, app in $dir" "exit status $status: $output"
+    done
+    pass "install-vscode.sh installs the cask and checks code, or uses the code already there"
+
+    home=$(new_home)
+    status=0
+    output=$(run_helper "$home" "$stubs/brew" install-vscode.sh BREW_PREFIX="$home/brew" NO_CODE=1 \
+        INSTALL_VSCODE_ROOT="$home/root") || status=$?
+    [[ $status -eq 1 && $output == *'not available after the install'* ]] ||
+        fail "install-vscode.sh, no code afterward" "exit status $status: $output"
+    status=0
+    output=$(run_helper "$home" "$stubs/brew" install-vscode.sh INSTALL_VSCODE_ROOT="$home/root" -- extra) ||
+        status=$?
+    [[ $status -eq 2 ]] || fail "install-vscode.sh, usage" "exit status $status: $output"
+    if system_brew; then
+        skip "install-vscode.sh, no Homebrew" "Homebrew is installed in a default prefix"
+    else
+        home=$(new_home)
+        status=0
+        output=$(run_helper "$home" "$stubs/curl" install-vscode.sh INSTALL_VSCODE_ROOT="$home/root") || status=$?
+        [[ $status -eq 1 && $output == *'Homebrew is not installed'* ]] ||
+            fail "install-vscode.sh, no Homebrew" "exit status $status: $output"
+    fi
+    pass "install-vscode.sh stops when code is missing afterward, without Homebrew, or on extra arguments"
 
     home=$(new_home)
     status=0
@@ -1537,6 +1650,7 @@ main() {
     check_history_archive
     check_hgrep
     check_helper_headers
+    check_code_settings
     check_gcloud_path
     check_dotnet_path
     check_completion_quoting
