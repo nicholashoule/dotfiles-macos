@@ -1,0 +1,156 @@
+#!/usr/bin/env bash
+# Pre-commit checks on the staged content of each commit, not the working tree:
+#   - scripts/check-secrets.sh: secrets, force-added ignored files, personal details
+#   - bash -n: syntax errors in staged Bash files
+#   - shellcheck on staged Bash files, when it is installed (CI always runs it)
+#   - zsh -n: syntax errors in staged zsh files, when zsh is installed
+#   - pre-commit run: the .pre-commit-config.yaml checks, when pre-commit is installed
+# zsh files never go to bash -n or ShellCheck, which has no zsh mode.
+# Every check runs, and the commit is blocked if any of them fails.
+# Enable once per clone:  git config core.hooksPath .githooks
+# Skip for one reviewed commit with `git commit --no-verify`; CI still checks it.
+# Runs on the macOS system Bash 3.2.
+set -euo pipefail
+# CDPATH can redirect cd to another directory and make it print the path.
+unset CDPATH
+
+# Global variables
+readonly BASH_SHEBANG='^#!.*[/[:space:]](ba)?sh([[:space:]]|$)'
+readonly ZSH_SHEBANG='^#!.*[/[:space:]]zsh([[:space:]]|$)'
+FAILED=()
+STAGED_DIR=''
+TMP_DIR=''
+
+# cleanup removes the temporary directory if it exists.
+cleanup() {
+    if [[ -n $TMP_DIR && -d $TMP_DIR ]]; then
+        rm -rf -- "$TMP_DIR"
+    fi
+}
+
+# staged_shell_files prints, NUL-separated, each staged shell file as KIND then
+# PATH, where KIND is zsh or bash. zsh files are *.zsh files, zsh startup files,
+# and files whose staged first line is a zsh shebang. Bash files are the rest of
+# the *.sh and *.bash files, Bash startup files, and files whose staged first line
+# is a sh or bash shebang or a `# shellcheck shell=` directive. A zsh name or
+# shebang wins, so a zsh file never reaches bash -n or ShellCheck.
+staged_shell_files() {
+    local path first
+    while IFS= read -r -d '' path; do
+        case $path in
+            *.zsh | .zshrc | */.zshrc | .zprofile | */.zprofile | .zshenv | */.zshenv)
+                printf 'zsh\0%s\0' "$path"
+                continue
+                ;;
+        esac
+        first=''
+        IFS= read -r first < <(git show ":$path" 2>/dev/null) || true
+        if [[ $first =~ $ZSH_SHEBANG ]]; then
+            printf 'zsh\0%s\0' "$path"
+            continue
+        fi
+        case $path in
+            *.sh | *.bash | .bashrc | */.bashrc | .bash_profile | */.bash_profile)
+                printf 'bash\0%s\0' "$path"
+                continue
+                ;;
+        esac
+        if [[ $first =~ $BASH_SHEBANG || $first == '# shellcheck shell='* ]]; then
+            printf 'bash\0%s\0' "$path"
+        fi
+    done < <(git diff --cached --name-only --diff-filter=ACMR -z)
+}
+
+# check_secrets runs the secret scan on the staged content.
+check_secrets() {
+    bash scripts/check-secrets.sh --staged || FAILED+=('secret scan')
+}
+
+# check_bash_syntax runs `bash -n` on each staged Bash file PATH...
+check_bash_syntax() {
+    local path status=0
+    for path in "$@"; do
+        (cd -- "$STAGED_DIR" && bash -n -- "$path") || status=1
+    done
+    [[ $status -eq 0 ]] || FAILED+=('bash -n')
+}
+
+# check_shellcheck runs shellcheck on the staged Bash files PATH... when it is
+# installed, from the staged copy so its messages name repository paths.
+check_shellcheck() {
+    if ! command -v shellcheck >/dev/null; then
+        printf 'pre-commit: shellcheck is not installed, so it was skipped; CI runs it\n' >&2
+        return 0
+    fi
+    (cd -- "$STAGED_DIR" && shellcheck -- "$@") || FAILED+=('shellcheck')
+}
+
+# check_zsh_syntax runs `zsh -n` on each staged zsh file PATH... when zsh is
+# installed.
+check_zsh_syntax() {
+    local path status=0
+    if ! command -v zsh >/dev/null; then
+        printf 'pre-commit: zsh is not installed, so zsh -n was skipped; CI runs it\n' >&2
+        return 0
+    fi
+    for path in "$@"; do
+        (cd -- "$STAGED_DIR" && zsh -n -- "$path") || status=1
+    done
+    [[ $status -eq 0 ]] || FAILED+=('zsh -n')
+}
+
+# check_pre_commit runs the pre-commit framework's checks from
+# .pre-commit-config.yaml on the staged files when pre-commit is installed. It
+# skips that file's ShellCheck hook, which needs Docker, because check_shellcheck
+# already ran ShellCheck. It runs last: pre-commit stashes unstaged changes while
+# its checks run, and its fixers rewrite files, which blocks the commit until
+# their fixes are staged.
+check_pre_commit() {
+    if ! command -v pre-commit >/dev/null; then
+        printf 'pre-commit: pre-commit is not installed, so .pre-commit-config.yaml was skipped\n' >&2
+        return 0
+    fi
+    SKIP="shellcheck${SKIP:+,$SKIP}" pre-commit run --hook-stage pre-commit || FAILED+=('pre-commit run')
+}
+
+# main sorts the staged shell files by kind, copies their staged content aside,
+# and runs every check, failing if any of them failed.
+main() {
+    local kind path failed
+    local -a bash_files=() zsh_files=()
+    cd -- "$(git rev-parse --show-toplevel)"
+    trap cleanup EXIT
+    TMP_DIR=$(mktemp -d)
+    STAGED_DIR="$TMP_DIR/staged"
+    while IFS= read -r -d '' kind && IFS= read -r -d '' path; do
+        if [[ $kind == zsh ]]; then
+            zsh_files+=("$path")
+        else
+            bash_files+=("$path")
+        fi
+    done < <(staged_shell_files)
+
+    check_secrets
+    if [[ $((${#bash_files[@]} + ${#zsh_files[@]})) -gt 0 ]]; then
+        # checkout-index writes the staged version, which may differ from the
+        # working tree when only part of a file is staged.
+        printf '%s\0' ${bash_files[@]+"${bash_files[@]}"} ${zsh_files[@]+"${zsh_files[@]}"} |
+            git checkout-index -z --stdin --prefix="$STAGED_DIR/"
+    fi
+    if [[ ${#bash_files[@]} -gt 0 ]]; then
+        check_bash_syntax "${bash_files[@]}"
+        check_shellcheck "${bash_files[@]}"
+    fi
+    if [[ ${#zsh_files[@]} -gt 0 ]]; then
+        check_zsh_syntax "${zsh_files[@]}"
+    fi
+    check_pre_commit
+
+    if [[ ${#FAILED[@]} -gt 0 ]]; then
+        printf -v failed '%s, ' "${FAILED[@]}"
+        printf 'pre-commit: commit blocked; failed: %s\n' "${failed%, }" >&2
+        exit 1
+    fi
+}
+# Execute the main function with all command-line arguments.
+main "$@"

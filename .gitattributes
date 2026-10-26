@@ -1,0 +1,23 @@
+# Store and check out text files with LF endings; zsh and Bash fail on CRLF.
+* text=auto eol=lf
+
+# Shell
+*.sh      text eol=lf
+*.zsh     text eol=lf
+.zshenv   text eol=lf
+.zprofile text eol=lf
+.zshrc    text eol=lf
+
+# Docs and config
+*.md      text eol=lf diff=markdown
+*.json    text eol=lf
+*.yml     text eol=lf
+*.yaml    text eol=lf
+.Brewfile text eol=lf diff=ruby
+LICENSE   text eol=lf
+.vimrc    text eol=lf
+.curlrc   text eol=lf
+
+# Git
+.gitattributes text eol=lf
+.gitignore     text eol=lf

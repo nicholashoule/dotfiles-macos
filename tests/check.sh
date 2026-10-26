@@ -1,0 +1,1377 @@
+#!/usr/bin/env bash
+# Regression checks for the zsh startup files, the helpers, the repository
+# tooling, and, optionally, the manager.
+#
+# Usage: bash tests/check.sh [MANAGER]
+#
+# Each shell check runs a startup file with zsh in an empty environment (env -i)
+# and a throwaway HOME, so nothing reads or changes your real home. The driver,
+# the helpers, the secret scan, and the pre-commit hook run on the Bash that runs
+# this file: the macOS system Bash 3.2 on a Mac. Passing a built homeskillet
+# binary as MANAGER also links, checks, and unlinks every file under home/ in a
+# temporary home, and dry-runs the setup steps.
+# Exit status: 0 when all checks pass, 1 when a check fails, 2 for usage errors.
+
+# POSIX syntax until bash is confirmed, so `sh tests/check.sh` fails clearly.
+if [ -z "${BASH_VERSION:-}" ]; then
+    printf 'check.sh: run with bash: bash tests/check.sh\n' >&2
+    exit 2
+fi
+set -euo pipefail
+# CDPATH can redirect cd to another directory and make it print the path.
+unset CDPATH
+
+# Global variables
+REPO=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
+readonly REPO
+readonly HELPERS="$REPO/home/.local/share/helpers/sh"
+MANAGER=''
+MANAGER_OUTPUT=''
+ZSH_BIN=''
+SNIPPETS=()
+TEST_ROOT=''
+
+# usage prints the help text.
+usage() {
+    printf 'Usage: bash tests/check.sh [MANAGER]\n'
+    printf 'Runs the regression checks; with a homeskillet binary as MANAGER, also\n'
+    printf 'links, checks, and unlinks every file under home/ in a temporary home.\n'
+}
+
+# die prints an error message and exits with status 2.
+die() {
+    printf 'check.sh: %s\n' "$1" >&2
+    exit 2
+}
+
+# pass prints a success message for the given test name.
+pass() {
+    printf 'ok   %s\n' "$1"
+}
+
+# skip reports a check that cannot run here, such as one needing an absent tool.
+skip() {
+    printf 'skip %s: %s\n' "$1" "$2"
+}
+
+# fail prints a failure message for the given test name and reason, then exits.
+fail() {
+    printf 'FAIL %s: %s\n' "$1" "$2" >&2
+    exit 1
+}
+
+# cleanup removes the temporary test root directory if it exists.
+cleanup() {
+    if [[ -n $TEST_ROOT && -d $TEST_ROOT ]]; then
+        rm -rf -- "$TEST_ROOT"
+    fi
+}
+
+# setup checks required commands, locates zsh and the snippets, and creates a
+# temporary test root.
+setup() {
+    local cmd
+    for cmd in env find ls mktemp readlink tar zsh; do
+        command -v "$cmd" >/dev/null || die "missing required command: $cmd"
+    done
+    ZSH_BIN=$(command -v zsh)
+    # Git in the throwaway repositories ignores the user's and the system's config,
+    # so commit signing, hooks, and templates set there never run or prompt here.
+    export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+
+    SNIPPETS=("$REPO"/home/.zshrc.d/*.zsh)
+    [[ -f ${SNIPPETS[0]} ]] || die "no snippets found in $REPO/home/.zshrc.d"
+
+    trap cleanup EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    TEST_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/dotfiles-check.XXXXXX")
+}
+
+# new_home prints a new empty directory to use as HOME.
+new_home() {
+    mktemp -d "$TEST_ROOT/home.XXXXXX"
+}
+
+# expect NAME EXPECTED HOME [VAR=value...] -- [ARG...] < script
+# Runs the script on stdin with zsh -f (no startup files) in an empty environment
+# holding only HOME, PATH=/nonexistent, and any VAR=value given. It must exit zero
+# and print exactly EXPECTED, stderr included, so stray warnings fail the check too.
+expect() {
+    local name=$1 expected=$2 home=$3 output status=0
+    local -a vars=()
+    shift 3
+    while [[ $# -gt 0 && $1 != -- ]]; do
+        vars+=("$1")
+        shift
+    done
+    [[ ${1-} == -- ]] || die "expect: missing -- for '$name'"
+    shift
+    output=$(env -i HOME="$home" PATH=/nonexistent ${vars[@]+"${vars[@]}"} \
+        "$ZSH_BIN" -f -s -- "$@" 2>&1) || status=$?
+    if [[ $status -ne 0 ]]; then
+        fail "$name" "exit status $status: $output"
+    elif [[ $output != "$expected" ]]; then
+        fail "$name" "expected '$expected', got '$output'"
+    fi
+    pass "$name"
+}
+
+# manage HOME COMMAND [OPTION...]
+# Runs a manager command for this repository against HOME and keeps its output in
+# MANAGER_OUTPUT; a nonzero exit fails with that output.
+manage() {
+    local home=$1 command=$2 status=0
+    shift 2
+    MANAGER_OUTPUT=$("$MANAGER" "$command" --repo "$REPO" --home "$home" "$@" 2>&1) || status=$?
+    if [[ $status -ne 0 ]]; then
+        fail "homeskillet $command${*:+ $*}" "exit status $status: $MANAGER_OUTPUT"
+    fi
+}
+
+# Every zsh startup file parses.
+check_syntax() {
+    local file status output
+    for file in "$REPO"/home/.zshenv "$REPO"/home/.zprofile "$REPO"/home/.zshrc "${SNIPPETS[@]}"; do
+        status=0
+        output=$("$ZSH_BIN" -n "$file" 2>&1) || status=$?
+        [[ $status -eq 0 ]] || fail "zsh -n ${file#"$REPO"/}" "$output"
+    done
+    pass "zsh -n on every startup file"
+}
+
+# Every helper is an executable Bash script that this Bash can parse, so the
+# helpers stay runnable with the macOS system Bash 3.2.
+check_helpers() {
+    local helper first status output
+    for helper in "$HELPERS"/*; do
+        [[ -f $helper && -x $helper ]] || fail "helpers" "${helper#"$REPO"/} is not an executable file"
+        first=''
+        IFS= read -r first <"$helper" || true
+        [[ $first == '#!/usr/bin/env bash' ]] || fail "helpers" "${helper#"$REPO"/} lacks #!/usr/bin/env bash"
+        status=0
+        output=$("$BASH" -n "$helper" 2>&1) || status=$?
+        [[ $status -eq 0 ]] || fail "helpers" "bash -n ${helper#"$REPO"/}: $output"
+    done
+    pass "helpers are executable Bash scripts that parse"
+}
+
+# .zshrc prepends the user bins once and sets up completion silently, and its
+# ~/.zshrc.d loop runs golang.zsh, which appends the Go bin directory for each
+# `go env` outcome. The go stubs print GOBIN, GOPATH, and GOTELEMETRY on separate
+# lines, as `go env` does.
+check_shell_path() {
+    local home mode label prefix suffix
+    home=$(new_home)
+    mkdir "$home/.zshrc.d"
+    ln -s "$REPO/home/.zshrc.d/golang.zsh" "$home/.zshrc.d/golang.zsh"
+    for mode in absent failure partial gopath gobin relative telemetry; do
+        prefix=''
+        suffix=''
+        case $mode in
+            absent) label='go not installed' ;;
+            failure) label='go env fails' ;;
+            partial) label='go env fails after output' ;;
+            gopath) label='GOPATH from go env' suffix=:/tools/go/bin ;;
+            gobin) label='GOBIN from go env' suffix=:/tools/bin ;;
+            relative) label='relative GOBIN skipped' ;;
+            telemetry)
+                label='Go telemetry switched off'
+                prefix='[go telemetry off][go telemetry off]'
+                suffix=:/tools/bin
+                ;;
+        esac
+        expect ".zshrc PATH, $label" "$prefix$home/.local/bin:$home/bin:/nonexistent$suffix" \
+            "$home" -- "$mode" "$REPO/home/.zshrc" <<'ZSH'
+case $1 in
+    failure) go() { return 1 } ;;
+    partial) go() { printf '/tools/bin'; return 1 } ;;
+    gopath) go() { printf '\n/tools/go:/other/go\noff\n' } ;;
+    gobin) go() { printf '/tools/bin\n/tools/go\noff\n' } ;;
+    relative) go() { printf 'relative/bin\n\noff\n' } ;;
+    telemetry)
+        go() {
+            if [[ $1 == env ]]; then printf '/tools/bin\n\nlocal\n'; else printf '[go %s]' "$*"; fi
+        }
+        ;;
+esac
+# compinit saves its dump with mv, and the sandbox PATH is empty.
+zmodload zsh/files
+for attempt in 1 2; do
+    source "$2"
+done
+printf '%s' "$PATH"
+ZSH
+    done
+}
+
+# .zshrc appends the helpers directory once, after everything else on PATH, so
+# a helper never shadows another command, even when sourced twice.
+check_helpers_path() {
+    local home
+    home=$(new_home)
+    mkdir -p "$home/.local/share/helpers/sh"
+    expect ".zshrc PATH, helpers last" \
+        "$home/.local/bin:$home/bin:/nonexistent:$home/.local/share/helpers/sh" \
+        "$home" -- "$REPO/home/.zshrc" <<'ZSH'
+# compinit saves its dump with mv, and the sandbox PATH is empty.
+zmodload zsh/files
+for attempt in 1 2; do
+    source "$1"
+done
+printf '%s' "$PATH"
+ZSH
+}
+
+# .zshenv turns off Apple Terminal's per-window history, and .zprofile is silent
+# and puts Homebrew's directories first on PATH, or leaves PATH alone when
+# Homebrew is not installed. The check expects whichever this machine has.
+check_login_files() {
+    local home brew_bin prefix='' expected=/nonexistent
+    home=$(new_home)
+    # The same search order as .zprofile; the first brew found wins.
+    for brew_bin in /opt/homebrew/bin/brew /usr/local/bin/brew; do
+        if [[ -x $brew_bin ]]; then
+            prefix=${brew_bin%/bin/brew}
+            expected="$prefix/bin:$prefix/sbin:$expected"
+            break
+        fi
+    done
+    expect ".zshenv and .zprofile" "0|$prefix|$expected" "$home" -- "$REPO/home" <<'ZSH'
+source "$1/.zshenv"
+source "$1/.zprofile"
+printf '%s|%s|%s' "$SHELL_SESSION_HISTORY" "$HOMEBREW_PREFIX" "$PATH"
+ZSH
+}
+
+# Every ~/.zshrc.d snippet is silent and leaves PATH alone when its tool is missing.
+check_snippets_without_tools() {
+    local home rc
+    home=$(new_home)
+    for rc in "${SNIPPETS[@]}"; do
+        expect "${rc##*/}, tool missing" /nonexistent "$home" -- "$rc" <<'ZSH'
+source "$1"
+printf '%s' "$PATH"
+ZSH
+    done
+}
+
+# aws.zsh defaults both region variables to Oregon; either preset value wins.
+check_aws_region() {
+    local home preset expected
+    home=$(new_home)
+    for preset in '' AWS_REGION=eu-west-1 AWS_DEFAULT_REGION=eu-west-1; do
+        expected='us-west-2 us-west-2'
+        if [[ -n $preset ]]; then
+            expected='eu-west-1 eu-west-1'
+        fi
+        expect "aws.zsh region, ${preset:-nothing preset}" "$expected" "$home" \
+            ${preset:+"$preset"} -- "$REPO/home/.zshrc.d/aws.zsh" <<'ZSH'
+source "$1"
+printf '%s %s' "$AWS_REGION" "$AWS_DEFAULT_REGION"
+ZSH
+    done
+}
+
+# Telemetry opt-outs from .zshrc and the gcp, terraform, dotnet, and homebrew
+# snippets are on by default, and values already in the environment win.
+check_telemetry_defaults() {
+    local home scenario expected
+    local -a vars
+    home=$(new_home)
+    for scenario in defaults presets; do
+        vars=()
+        expected='1 true true 1 1 1'
+        if [[ $scenario == presets ]]; then
+            vars=(DO_NOT_TRACK=0 CLOUDSDK_SURVEY_DISABLE_PROMPTS=false
+                CLOUDSDK_CORE_DISABLE_USAGE_REPORTING=false CHECKPOINT_DISABLE=0
+                DOTNET_CLI_TELEMETRY_OPTOUT=0 HOMEBREW_NO_ANALYTICS=0)
+            expected='0 false false 0 0 0'
+        fi
+        expect "telemetry opt-outs, $scenario" "$expected" "$home" ${vars[@]+"${vars[@]}"} \
+            -- "$REPO/home" <<'ZSH'
+# compinit saves its dump with mv, and the sandbox PATH is empty.
+zmodload zsh/files
+source "$1/.zshrc"
+for rc in gcp terraform dotnet homebrew; do
+    source "$1/.zshrc.d/$rc.zsh"
+done
+printf '%s %s %s %s %s %s' "$DO_NOT_TRACK" "$CLOUDSDK_SURVEY_DISABLE_PROMPTS" \
+    "$CLOUDSDK_CORE_DISABLE_USAGE_REPORTING" "$CHECKPOINT_DISABLE" \
+    "$DOTNET_CLI_TELEMETRY_OPTOUT" "$HOMEBREW_NO_ANALYTICS"
+ZSH
+    done
+}
+
+# history.zsh sets the history file, sizes, and options, even when sourced twice.
+check_history() {
+    local home
+    home=$(new_home)
+    # Some systems' /etc/zshenv, read even by zsh -f, set ZDOTDIR; history follows it.
+    expect "history.zsh settings" "zdotdir|50000|50000|on on on on" \
+        "$home" -- "$REPO/home/.zshrc.d/history.zsh" <<'ZSH'
+for attempt in 1 2; do
+    source "$1"
+done
+for option in extendedhistory incappendhistorytime histignorespace histignorealldups; do
+    if [[ -o $option ]]; then states+=(on); else states+=(off); fi
+done
+location=elsewhere
+if [[ $HISTFILE == "${ZDOTDIR:-$HOME}/.zsh_history" ]]; then location=zdotdir; fi
+printf '%s|%s|%s|%s' "$location" "$HISTSIZE" "$SAVEHIST" "$states"
+ZSH
+}
+
+# gcp.zsh prepends an archive install's bin directory once, even when sourced twice.
+check_gcloud_path() {
+    local home
+    home=$(new_home)
+    mkdir -p "$home/google-cloud-sdk/bin"
+    expect "gcp.zsh PATH, archive install" "$home/google-cloud-sdk/bin:/nonexistent" \
+        "$home" -- "$REPO/home/.zshrc.d/gcp.zsh" <<'ZSH'
+for attempt in 1 2; do
+    source "$1"
+done
+printf '%s' "$PATH"
+ZSH
+}
+
+# dotnet.zsh puts a user install in ~/.dotnet first on PATH and its global tools
+# last, once each, and sets DOTNET_ROOT, even when sourced twice.
+check_dotnet_path() {
+    local home
+    home=$(new_home)
+    mkdir -p "$home/.dotnet/tools"
+    : >"$home/.dotnet/dotnet"
+    chmod +x "$home/.dotnet/dotnet"
+    expect "dotnet.zsh PATH, user install" \
+        "$home/.dotnet:/nonexistent:$home/.dotnet/tools $home/.dotnet" \
+        "$home" -- "$REPO/home/.zshrc.d/dotnet.zsh" <<'ZSH'
+for attempt in 1 2; do
+    source "$1"
+done
+printf '%s %s' "$PATH" "$DOTNET_ROOT"
+ZSH
+}
+
+# bashcompinit's `complete -C` evaluates its command, so the snippets quote the
+# completer path with ${(q)...}; a completer in a directory with a space must run.
+check_completion_quoting() {
+    local home
+    home=$(new_home)
+    mkdir "$home/My Tools"
+    printf '#!/bin/sh\necho completed-by-stub\n' >"$home/My Tools/completer"
+    chmod +x "$home/My Tools/completer"
+    expect "complete -C path with spaces" completed-by-stub "$home" -- <<'ZSH'
+autoload -Uz bashcompinit
+bashcompinit
+completer="$HOME/My Tools/completer"
+compgen -C "${(q)completer}"
+ZSH
+}
+
+# stub_manager DIR MODE writes a stand-in homeskillet into DIR for the completion
+# checks. Its completion command succeeds with a script that registers a
+# completion (ok), or prints code that must never run and fails (fail), or is
+# missing with an error, as in a homeskillet too old to have it (old).
+stub_manager() {
+    local dir=$1 mode=$2
+    mkdir -p "$dir"
+    case $mode in
+        ok)
+            cat >"$dir/homeskillet" <<'SH'
+#!/bin/sh
+[ "$1 $2" = 'completion zsh' ] || exit 2
+printf '%s\n' 'compdef _homeskillet homeskillet'
+SH
+            ;;
+        fail)
+            cat >"$dir/homeskillet" <<'SH'
+#!/bin/sh
+printf '%s\n' 'print -rn -- evaluated'
+exit 1
+SH
+            ;;
+        old)
+            cat >"$dir/homeskillet" <<'SH'
+#!/bin/sh
+echo 'homeskillet: unknown command "completion"' >&2
+exit 1
+SH
+            ;;
+    esac
+    chmod +x "$dir/homeskillet"
+}
+
+# homeskillet.zsh loads the completion homeskillet writes itself (homeskillet
+# completion zsh) only when that command succeeds: a failing command's output
+# never runs, and a homeskillet too old to have the command, or none at all,
+# registers nothing and prints nothing. Its helper variable is unset. Its
+# interactive-only guard is removed, because the sandbox shell is not
+# interactive, and a stub compdef records what is registered.
+check_homeskillet_completion() {
+    local home mode expected
+    for mode in ok fail old none; do
+        home=$(new_home)
+        expected=''
+        if [[ $mode == ok ]]; then
+            expected='compdef _homeskillet homeskillet'
+        fi
+        if [[ $mode != none ]]; then
+            stub_manager "$home/bin" "$mode"
+        fi
+        expect "homeskillet.zsh, generator $mode" "$expected" "$home" PATH="$home/bin" -- \
+            "$REPO/home/.zshrc.d/homeskillet.zsh" <<'ZSH'
+compdef() { print -rn -- "compdef $*" }
+source <(print -r -- "${$(<$1)/'[[ -o interactive ]] && '/}")
+if (( ${+homeskillet_completion} )); then print -rn -- ' helper variable left set'; fi
+ZSH
+    done
+}
+
+# aliases.zsh defines aliases and no functions. Its interactive-only guard is
+# removed, because the sandbox shell is not interactive.
+check_aliases() {
+    local home
+    home=$(new_home)
+    expect "aliases.zsh defines aliases only" "githash='git rev-parse --short=8 HEAD'|0" \
+        "$home" -- "$REPO/home/.zshrc.d/aliases.zsh" <<'ZSH'
+before=${#functions}
+source <(print -r -- "${$(<$1)/'[[ -o interactive ]] || return 0'/}")
+print -rn -- "$(alias githash)|$(( ${#functions} - before ))"
+ZSH
+}
+
+# functions.zsh helpers work without external tools where they can, report
+# incorrect use (status 2), a missing tool (status 127), and a host with no SSH
+# keys clearly, and define no aliases. Its interactive-only guard is removed,
+# because the sandbox shell is not interactive; stub functions stand in for
+# ssh-keyscan and ssh-keygen.
+check_functions() {
+    local home
+    home=$(new_home)
+    expect "functions.zsh helpers" \
+        'a+b%26c%2F%C3%A9~_.-%2B%25|/a|/b c|usage: hgrep PATTERN (2)|usage: urlencode STRING (2)|publicip: curl is not installed (127)|sshfingerprint: no SSH host keys received from host.invalid (1)|0' \
+        "$home" -- "$REPO/home/.zshrc.d/functions.zsh" <<'ZSH'
+before=${#aliases}
+source <(print -r -- "${$(<$1)/'[[ -o interactive ]] || return 0'/}")
+print -rn -- "$(urlencode 'a b&c/é~_.-+%')|"
+path=(/a '/b c')
+print -rn -- "${(j:|:)${(f)$(paths)}}|"
+path=(/nonexistent)
+message=$(hgrep 2>&1)
+print -rn -- "$message ($?)|"
+message=$(urlencode 2>&1)
+print -rn -- "$message ($?)|"
+message=$(publicip 2>&1)
+print -rn -- "$message ($?)|"
+ssh-keyscan() { return 1 }
+ssh-keygen() { print -r -- 'ssh-keygen ran without keys' }
+message=$(sshfingerprint host.invalid 2>&1)
+print -rn -- "$message ($?)|"
+print -rn -- "$(( ${#aliases} - before ))"
+ZSH
+}
+
+# localip reads the interface of the default route, or the one it is given, and
+# reports a missing tool (127), incorrect use (2), and no default route or no
+# IPv4 address (1). Stub functions stand in for route and ipconfig, so no
+# network is needed.
+check_localip() {
+    local home
+    home=$(new_home)
+    expect "functions.zsh localip" \
+        'localip: ipconfig is not installed (127)|192.0.2.7 (0)|192.0.2.9 (0)|localip: no IPv4 address on en5 (1)|localip: no default route; pass an interface, such as en0 (1)|usage: localip [INTERFACE] (2)' \
+        "$home" -- "$REPO/home/.zshrc.d/functions.zsh" <<'ZSH'
+source <(print -r -- "${$(<$1)/'[[ -o interactive ]] || return 0'/}")
+message=$(localip 2>&1)
+print -rn -- "$message ($?)|"
+ipconfig() {
+    [[ $1 == getifaddr ]] || return 1
+    case $2 in
+        en7) print -r -- 192.0.2.7 ;;
+        en9) print -r -- 192.0.2.9 ;;
+        *) return 1 ;;
+    esac
+}
+# The default route uses en7; an interface given by name must win over it.
+route() {
+    print -r -- '   route to: default'
+    print -r -- 'destination: default'
+    print -r -- '    gateway: 192.0.2.1'
+    print -r -- '  interface: en7'
+    print -r -- '      flags: <UP,GATEWAY,DONE,STATIC,PRCLONING>'
+}
+message=$(localip 2>&1)
+print -rn -- "$message ($?)|"
+message=$(localip en9 2>&1)
+print -rn -- "$message ($?)|"
+message=$(localip en5 2>&1)
+print -rn -- "$message ($?)|"
+route() { print -ru2 -- 'route: writing to routing socket: not in table'; return 1 }
+message=$(localip 2>&1)
+print -rn -- "$message ($?)|"
+message=$(localip en0 en1 2>&1)
+print -rn -- "$message ($?)"
+ZSH
+}
+
+# run_secret_scan HOME REPO MODE prints the output of scripts/check-secrets.sh run
+# in REPO with HOME, ignoring the real global Git config, and returns its status.
+run_secret_scan() {
+    (cd "$2" && env -i HOME="$1" PATH="$PATH" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null \
+        "$BASH" "$REPO/scripts/check-secrets.sh" "$3" 2>&1)
+}
+
+# scripts/check-secrets.sh passes clean content; blocks secrets without printing
+# them, force-added ignored files, and personal details; honors the allow marker
+# and !exceptions; and checks committed files with --all. The fake secrets are
+# assembled at run time, so this file never contains one.
+check_secret_scan() {
+    local home repo output status aws aws_secret github key expected
+    if ! command -v git >/dev/null; then
+        skip "secret scan" "git is not installed"
+        return
+    fi
+    home=$(new_home)
+    repo="$home/repo"
+    aws="AKIA""$(printf 'Q%.0s' {1..16})"
+    aws_secret="$(printf 'k%.0s' {1..40})"
+    github="ghp_""$(printf 'a%.0s' {1..36})"
+    key="-----BEGIN OPENSSH ""PRIVATE KEY-----"
+    git init -q "$repo"
+    cp "$REPO/.gitignore" "$repo/.gitignore"
+    git -C "$repo" config user.email 'tester@example.invalid'
+    git -C "$repo" config user.name 'Tester'
+
+    printf 'hello\n' >"$repo/notes.txt"
+    git -C "$repo" add .gitignore notes.txt
+    status=0
+    output=$(run_secret_scan "$home" "$repo" --staged) || status=$?
+    [[ $status -eq 0 && -z $output ]] || fail "secret scan, clean" "exit status $status: $output"
+    pass "secret scan, clean content passes"
+
+    # Both spellings of the AWS secret key variable are caught.
+    printf 'id=%s\ntoken=%s\n%s\nallowed=%s # secret-scan: allow\nexport AWS_SECRET_ACCESS_KEY=%s\naws_secret_access_key = %s\n' \
+        "$aws" "$github" "$key" "$github" "$aws_secret" "$aws_secret" >"$repo/config.txt"
+    mkdir -p "$repo/home/.aws"
+    printf '[default]\n' >"$repo/home/.aws/credentials"
+    printf 'path=%s/x\nemail=tester@example.invalid\n' "$home" >"$repo/personal.txt"
+    git -C "$repo" add config.txt personal.txt
+    git -C "$repo" add -f home/.aws/credentials
+    status=0
+    output=$(run_secret_scan "$home" "$repo" --staged) || status=$?
+    [[ $status -eq 1 ]] || fail "secret scan, findings" "exit status $status: $output"
+    for expected in 'config.txt:1: AWS access key ID' 'config.txt:2: GitHub token' \
+        'config.txt:3: private key' 'config.txt:5: AWS secret access key' \
+        'config.txt:6: AWS secret access key' 'home/.aws/credentials: ignored by .gitignore' \
+        'personal.txt:1: home directory path' 'personal.txt:2: Git user email'; do
+        [[ $output == *"$expected"* ]] || fail "secret scan, findings" "missing '$expected' in: $output"
+    done
+    [[ $output != *'config.txt:4:'* ]] || fail "secret scan, findings" "the allow marker was ignored: $output"
+    [[ $output != *"$aws"* && $output != *"$github"* && $output != *"$aws_secret"* ]] ||
+        fail "secret scan, findings" "the output prints a secret"
+    pass "secret scan blocks secrets, ignored files, and personal details unprinted"
+
+    git -C "$repo" commit -q -m test
+    status=0
+    output=$(run_secret_scan "$home" "$repo" --all) || status=$?
+    [[ $status -eq 1 && $output == *'config.txt:1: AWS access key ID'* ]] ||
+        fail "secret scan, --all" "exit status $status: $output"
+    pass "secret scan --all checks committed files"
+
+    printf 'save-exact=true\n' >"$repo/home/.npmrc"
+    git -C "$repo" add -f home/.npmrc
+    output=$(run_secret_scan "$home" "$repo" --staged) || true
+    [[ $output == *'home/.npmrc: ignored by'* ]] || fail "secret scan, exception" "not blocked: $output"
+    printf '!home/.npmrc\n' >>"$repo/.gitignore"
+    git -C "$repo" add .gitignore
+    status=0
+    output=$(run_secret_scan "$home" "$repo" --staged) || status=$?
+    [[ $status -eq 0 ]] || fail "secret scan, exception" "exit status $status: $output"
+    pass "secret scan accepts a file with a !exception in .gitignore"
+}
+
+# run_hook HOME REPO [VAR=value...] prints the output of .githooks/pre-commit run
+# in REPO with HOME, HOME/bin first on PATH, and the variables, ignoring the real
+# global Git config, and returns its status.
+run_hook() {
+    (cd "$2" && env -i HOME="$1" PATH="$1/bin:$PATH" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null \
+        "${@:3}" "$BASH" .githooks/pre-commit 2>&1)
+}
+
+# .githooks/pre-commit checks the staged content, not the working tree: it passes
+# clean files; keeps zsh files, by name or by shebang, from bash -n and
+# ShellCheck; blocks a secret, a Bash syntax error (also in a file found only by
+# its shebang), and a zsh syntax error when zsh is installed; and blocks
+# ShellCheck warnings when ShellCheck is installed. It runs pre-commit, a stub
+# here, with that file's ShellCheck hook added to SKIP, blocks the commit when
+# pre-commit fails, and skips it when it is not installed.
+check_pre_commit_hook() {
+    local home repo output status token expected zsh_only
+    if ! command -v git >/dev/null; then
+        skip "pre-commit hook" "git is not installed"
+        return
+    fi
+    home=$(new_home)
+    repo="$home/repo"
+    token="ghp_""$(printf 'c%.0s' {1..36})"
+    # Valid zsh that bash -n and ShellCheck both reject.
+    zsh_only='for word (a b) print -r -- ok'
+    git init -q "$repo"
+    mkdir -p "$repo/.githooks" "$repo/scripts" "$repo/tools" "$repo/home/.zshrc.d"
+    cp "$REPO/.githooks/pre-commit" "$repo/.githooks/pre-commit"
+    cp "$REPO/scripts/check-secrets.sh" "$repo/scripts/check-secrets.sh"
+    cp "$REPO/.gitignore" "$repo/.gitignore"
+    # The stub pre-commit records how it was run, and fails when STUB_STATUS says.
+    mkdir -p "$home/bin"
+    cat >"$home/bin/pre-commit" <<'SCRIPT'
+#!/usr/bin/env bash
+printf '%s SKIP=%s\n' "$*" "${SKIP-}" >"$HOME/pre-commit.log"
+exit "${STUB_STATUS:-0}"
+SCRIPT
+    chmod +x "$home/bin/pre-commit"
+
+    cat >"$repo/tools/run" <<'SCRIPT'
+#!/usr/bin/env bash
+printf '%s\n' "$1"
+SCRIPT
+    cp "$repo/tools/run" "$repo/tool.sh"
+    printf '%s\n' "$zsh_only" >"$repo/home/.zshrc.d/ok.zsh"
+    printf '#!/bin/zsh\n%s\n' "$zsh_only" >"$repo/tools/zrun"
+    git -C "$repo" add tools/run tool.sh tools/zrun home/.zshrc.d/ok.zsh
+    printf 'if then\n' >>"$repo/tool.sh"
+    status=0
+    output=$(run_hook "$home" "$repo") || status=$?
+    [[ $status -eq 0 ]] || fail "pre-commit, clean staged content" "exit status $status: $output"
+    pass "pre-commit passes clean staged content and keeps zsh files from bash -n and ShellCheck"
+
+    printf 'if then\n' >>"$repo/tools/run"
+    printf 'if then\n' >>"$repo/home/.zshrc.d/ok.zsh"
+    printf 'token=%s\n' "$token" >"$repo/leak.txt"
+    git -C "$repo" add tools/run home/.zshrc.d/ok.zsh leak.txt
+    # The failures the hook names, in its order; ShellCheck also rejects the
+    # syntax error when it is installed.
+    expected='failed: secret scan, bash -n'
+    if command -v shellcheck >/dev/null; then
+        expected="$expected, shellcheck"
+    fi
+    if command -v zsh >/dev/null; then
+        expected="$expected, zsh -n"
+    fi
+    status=0
+    output=$(run_hook "$home" "$repo") || status=$?
+    [[ $status -eq 1 && $output == *'tools/run'* && $output == *"$expected" ]] ||
+        fail "pre-commit, secret and syntax errors" "exit status $status: $output"
+    [[ $output != *'ok.zsh: line'* ]] || fail "pre-commit, secret and syntax errors" "bash -n ran on a zsh file: $output"
+    [[ $output != *"$token"* ]] || fail "pre-commit, secret and syntax errors" "the output prints a secret"
+    if command -v zsh >/dev/null; then
+        [[ $output == *'ok.zsh'* ]] || fail "pre-commit, zsh -n" "the zsh file is not named: $output"
+        pass "pre-commit blocks a secret, a Bash syntax error in a file found by its shebang, and a zsh syntax error"
+    else
+        [[ $output == *'zsh is not installed'* ]] || fail "pre-commit, zsh -n" "no skip notice: $output"
+        pass "pre-commit blocks a secret and a Bash syntax error in a file found by its shebang"
+        skip "pre-commit, zsh -n" "zsh is not installed"
+    fi
+
+    if command -v shellcheck >/dev/null; then
+        # Empty the index without touching the working tree, so only these are staged.
+        git -C "$repo" read-tree --empty
+        cat >"$repo/warn.sh" <<'SCRIPT'
+#!/usr/bin/env bash
+echo $1
+SCRIPT
+        printf '%s\n' "$zsh_only" >"$repo/home/.zshrc.d/ok.zsh"
+        git -C "$repo" add warn.sh home/.zshrc.d/ok.zsh
+        status=0
+        output=$(run_hook "$home" "$repo") || status=$?
+        [[ $status -eq 1 && $output == *'warn.sh'* && $output == *SC2086* && $output == *'failed: shellcheck' ]] ||
+            fail "pre-commit, shellcheck" "exit status $status: $output"
+        [[ $output != *'ok.zsh'* ]] || fail "pre-commit, shellcheck" "ShellCheck ran on a zsh file: $output"
+        pass "pre-commit blocks ShellCheck warnings and never gives ShellCheck a zsh file"
+    else
+        skip "pre-commit, shellcheck" "shellcheck is not installed"
+    fi
+
+    git -C "$repo" read-tree --empty
+    printf 'notes\n' >"$repo/notes.txt"
+    git -C "$repo" add notes.txt
+    status=0
+    output=$(run_hook "$home" "$repo" SKIP=check-yaml) || status=$?
+    [[ $status -eq 0 && $(<"$home/pre-commit.log") == 'run --hook-stage pre-commit SKIP=shellcheck,check-yaml' ]] ||
+        fail "pre-commit, pre-commit run" "exit status $status: $output; ran: $(<"$home/pre-commit.log")"
+    status=0
+    output=$(run_hook "$home" "$repo" STUB_STATUS=1) || status=$?
+    [[ $status -eq 1 && $output == *'failed: pre-commit run'* ]] ||
+        fail "pre-commit, pre-commit run" "exit status $status: $output"
+    pass "pre-commit runs pre-commit without its ShellCheck hook, and blocks when it fails"
+
+    rm "$home/bin/pre-commit"
+    if ! command -v pre-commit >/dev/null; then
+        status=0
+        output=$(run_hook "$home" "$repo") || status=$?
+        [[ $status -eq 0 && $output == *'pre-commit is not installed'* ]] ||
+            fail "pre-commit, no pre-commit" "exit status $status: $output"
+        pass "pre-commit skips pre-commit when it is not installed"
+    else
+        skip "pre-commit, no pre-commit" "pre-commit is installed"
+    fi
+}
+
+# run_helper HOME PATHS HELPER [VAR=value...] [-- ARG...] prints the output of a
+# helper run with HOME, the stub directories PATHS first on PATH, and LOG in
+# HOME, and returns its status. The directory of this Bash stays on PATH, so the
+# stubs and the installers they serve run with it.
+run_helper() {
+    local home=$1 paths=$2 helper=$3
+    local -a vars=()
+    shift 3
+    while [[ $# -gt 0 && $1 != -- ]]; do
+        vars+=("$1")
+        shift
+    done
+    [[ ${1-} != -- ]] || shift
+    env -i HOME="$home" PATH="$paths:${BASH%/*}:/usr/bin:/bin" LOG="$home/log" ${vars[@]+"${vars[@]}"} \
+        "$BASH" "$HELPERS/$helper" "$@" 2>&1
+}
+
+# log_of HOME prints the stub log in HOME, or nothing when there is none.
+log_of() {
+    if [[ -f $1/log ]]; then
+        cat -- "$1/log"
+    fi
+}
+
+# system_brew succeeds when Homebrew is installed in a default prefix, which the
+# helpers find even when it is not on PATH.
+system_brew() {
+    [[ -x /opt/homebrew/bin/brew || -x /usr/local/bin/brew ]]
+}
+
+# make_stubs DIR writes the stub commands and fake downloads into DIR: curl (any
+# download, when --disable comes first), brew (installs a fake oh-my-posh), uname (reports an Apple silicon
+# Mac, in DIR/mac), and fake installers that log their arguments. Nothing is
+# downloaded or installed.
+make_stubs() {
+    local dir=$1
+    mkdir -p "$dir/curl" "$dir/brew" "$dir/mac" "$dir/files/pkg"
+    cat >"$dir/curl/curl" <<'STUB'
+#!/usr/bin/env bash
+# Copies $CURL_SOURCE (or, for a .tar.gz URL, $CURL_TARBALL) to the --output
+# file, or fails like `curl --fail` on a 404 when that is unset or CURL_FAIL is set.
+# It refuses a call whose first option is not --disable, which keeps ~/.curlrc
+# from changing how a helper downloads.
+out='' url='' source=''
+if [[ ${1-} != --disable ]]; then
+    echo 'stub curl: --disable must be the first option' >&2
+    exit 2
+fi
+while [[ $# -gt 0 ]]; do
+    case $1 in
+        --output) out=$2; shift ;;
+        https://*) url=$1 ;;
+    esac
+    shift
+done
+source=${CURL_SOURCE-}
+if [[ $url == *.tar.gz ]]; then source=${CURL_TARBALL-}; fi
+if [[ -n ${CURL_FAIL-} || -z $source ]]; then
+    echo 'curl: (22) The requested URL returned error: 404' >&2
+    exit 22
+fi
+cp "$source" "$out"
+STUB
+    cat >"$dir/brew/brew" <<'STUB'
+#!/usr/bin/env bash
+# Logs its arguments; --prefix prints $BREW_PREFIX, and install puts a fake
+# oh-my-posh there that logs its arguments too.
+printf 'brew %s\n' "$*" >>"$LOG"
+case $1 in
+    --prefix) printf '%s\n' "$BREW_PREFIX" ;;
+    install)
+        mkdir -p "$BREW_PREFIX/bin"
+        printf '#!/usr/bin/env bash\nprintf "oh-my-posh %%s\\n" "$*" >>"$LOG"\n' >"$BREW_PREFIX/bin/oh-my-posh"
+        chmod +x "$BREW_PREFIX/bin/oh-my-posh"
+        ;;
+esac
+STUB
+    cat >"$dir/mac/uname" <<'STUB'
+#!/usr/bin/env bash
+case ${1-} in
+    -m) echo arm64 ;;
+    *) echo Darwin ;;
+esac
+STUB
+    cat >"$dir/files/homebrew-installer.sh" <<'STUB'
+#!/usr/bin/env bash
+printf 'homebrew-install\n' >>"$LOG"
+STUB
+    cat >"$dir/files/dotnet-installer.sh" <<'STUB'
+#!/usr/bin/env bash
+printf 'dotnet-install %s\n' "$*" >>"$LOG"
+STUB
+    printf '<html>not a script</html>\n' >"$dir/files/error-page.html"
+    printf '#!/bin/sh\n' >"$dir/files/pkg/dotnet-core-uninstall"
+    chmod +x "$dir/curl/curl" "$dir/brew/brew" "$dir/mac/uname" "$dir/files/pkg/dotnet-core-uninstall"
+    (cd "$dir/files/pkg" && tar -czf ../uninstall.tar.gz ./dotnet-core-uninstall)
+}
+
+# The Homebrew helpers find brew before it is on PATH, do nothing when Homebrew
+# is installed, and otherwise download the installer to a file, check it, and
+# stop on a failed download before running anything.
+check_homebrew_helpers() {
+    local stubs home status output
+    stubs="$TEST_ROOT/stubs"
+
+    home=$(new_home)
+    status=0
+    output=$(run_helper "$home" "$stubs/curl:$stubs/brew" install-homebrew.sh) || status=$?
+    [[ $status -eq 0 && $output == "Homebrew is already installed: $stubs/brew/brew" && -z $(log_of "$home") ]] ||
+        fail "install-homebrew.sh, installed" "exit status $status: $output; log: $(log_of "$home")"
+    pass "install-homebrew.sh does nothing when brew is installed"
+
+    if system_brew; then
+        skip "install-homebrew.sh, install" "Homebrew is installed on this machine"
+    else
+        home=$(new_home)
+        status=0
+        output=$(run_helper "$home" "$stubs/curl" install-homebrew.sh \
+            CURL_SOURCE="$stubs/files/homebrew-installer.sh") || status=$?
+        [[ $status -eq 0 && $(log_of "$home") == homebrew-install && $output == *'already runs brew shellenv'* ]] ||
+            fail "install-homebrew.sh, install" "exit status $status: $output; log: $(log_of "$home")"
+        pass "install-homebrew.sh downloads the installer to a file and runs it"
+
+        home=$(new_home)
+        status=0
+        output=$(run_helper "$home" "$stubs/curl" install-homebrew.sh CURL_FAIL=1) || status=$?
+        [[ $status -ne 0 && $output == *'could not download'* && -z $(log_of "$home") ]] ||
+            fail "install-homebrew.sh, failed download" "exit status $status: $output"
+        pass "install-homebrew.sh stops on a failed download without running anything"
+    fi
+
+    home=$(new_home)
+    status=0
+    output=$(run_helper "$home" "$stubs/curl:$stubs/brew" install-oh-my-posh.sh BREW_PREFIX="$home/brew") ||
+        status=$?
+    [[ $status -eq 0 && $(log_of "$home") == "brew install jandedobbeleer/oh-my-posh/oh-my-posh"$'\n'"brew --prefix"$'\n'"oh-my-posh enable reload" ]] ||
+        fail "install-oh-my-posh.sh" "exit status $status: $output; log: $(log_of "$home")"
+    pass "install-oh-my-posh.sh installs with brew and enables reload once"
+
+    home=$(new_home)
+    status=0
+    output=$(run_helper "$home" "$stubs/curl:$stubs/brew" brew-bundle.sh -- --no-upgrade) || status=$?
+    [[ $status -ne 0 && $output == *'.Brewfile is missing'* && -z $(log_of "$home") ]] ||
+        fail "brew-bundle.sh, no Brewfile" "exit status $status: $output"
+    : >"$home/.Brewfile"
+    status=0
+    output=$(run_helper "$home" "$stubs/curl:$stubs/brew" brew-bundle.sh -- --no-upgrade) || status=$?
+    [[ $status -eq 0 && $(log_of "$home") == "brew bundle --file=$home/.Brewfile --no-upgrade" ]] ||
+        fail "brew-bundle.sh" "exit status $status: $output; log: $(log_of "$home")"
+    pass "brew-bundle.sh runs brew bundle on ~/.Brewfile with options passed through"
+}
+
+# install-dotnet.sh downloads to a file, refuses a download that is not a
+# script, installs into ~/.dotnet or a directory given with -i or
+# --install-dir (never adding a second one), and installs dotnet-core-uninstall
+# beside the SDK on a Mac, reporting but surviving a failed tool download. It
+# turns its optional first argument into --channel or --version, and rejects an
+# unknown one, or one given with --channel or --version, before downloading.
+check_dotnet_helper() {
+    local stubs home status output dir option pair
+    stubs="$TEST_ROOT/stubs"
+
+    home=$(new_home)
+    status=0
+    output=$(run_helper "$home" "$stubs/curl" install-dotnet.sh CURL_SOURCE="$stubs/files/error-page.html") ||
+        status=$?
+    [[ $status -ne 0 && $output == *'is not a script'* && -z $(log_of "$home") && ! -e $home/.dotnet ]] ||
+        fail "install-dotnet.sh, not a script" "exit status $status: $output"
+    pass "install-dotnet.sh refuses a download that is not a script"
+
+    home=$(new_home)
+    status=0
+    output=$(run_helper "$home" "$stubs/curl" install-dotnet.sh CURL_SOURCE="$stubs/files/dotnet-installer.sh") ||
+        status=$?
+    [[ $status -eq 0 && $(log_of "$home") == "dotnet-install --install-dir $home/.dotnet" &&
+        -x $home/.dotnet/dotnet-install.sh && $output == *'skipped dotnet-core-uninstall'* ]] ||
+        fail "install-dotnet.sh" "exit status $status: $output; log: $(log_of "$home")"
+    pass "install-dotnet.sh installs into ~/.dotnet"
+
+    for option in --install-dir -i; do
+        home=$(new_home)
+        dir="$home/custom dir"
+        status=0
+        output=$(run_helper "$home" "$stubs/curl" install-dotnet.sh CURL_SOURCE="$stubs/files/dotnet-installer.sh" \
+            -- "$option" "$dir" --channel 9.0) || status=$?
+        [[ $status -eq 0 && $(log_of "$home") == "dotnet-install $option $dir --channel 9.0" &&
+            -x $dir/dotnet-install.sh && ! -e $home/.dotnet ]] ||
+            fail "install-dotnet.sh, $option" "exit status $status: $output; log: $(log_of "$home")"
+        pass "install-dotnet.sh honors $option without adding another"
+    done
+
+    home=$(new_home)
+    status=0
+    output=$(run_helper "$home" "$stubs/curl:$stubs/mac" install-dotnet.sh \
+        CURL_SOURCE="$stubs/files/dotnet-installer.sh" CURL_TARBALL="$stubs/files/uninstall.tar.gz") ||
+        status=$?
+    [[ $status -eq 0 && -x $home/.dotnet/dotnet-core-uninstall && $output == *'Installed dotnet-core-uninstall'* ]] ||
+        fail "install-dotnet.sh, uninstall tool" "exit status $status: $output"
+    home=$(new_home)
+    status=0
+    output=$(run_helper "$home" "$stubs/curl:$stubs/mac" install-dotnet.sh \
+        CURL_SOURCE="$stubs/files/dotnet-installer.sh") || status=$?
+    [[ $status -eq 0 && -x $home/.dotnet/dotnet-install.sh && $output == *'could not download'* ]] ||
+        fail "install-dotnet.sh, uninstall tool download fails" "exit status $status: $output"
+    pass "install-dotnet.sh installs dotnet-core-uninstall on a Mac and survives a failed tool download"
+
+    # Each pair is a first argument and the options it becomes.
+    for pair in 'lts|--channel lts' '10|--channel 10.0' '10.0|--channel 10.0' '10.0.1xx|--channel 10.0.1xx' \
+        '10.0.100|--version 10.0.100' '10.0.100-rc.2.25502.107|--version 10.0.100-rc.2.25502.107'; do
+        home=$(new_home)
+        status=0
+        output=$(run_helper "$home" "$stubs/curl" install-dotnet.sh CURL_SOURCE="$stubs/files/dotnet-installer.sh" \
+            -- "${pair%%|*}" --dry-run) || status=$?
+        [[ $status -eq 0 && $(log_of "$home") == "dotnet-install --install-dir $home/.dotnet ${pair#*|} --dry-run" ]] ||
+            fail "install-dotnet.sh ${pair%%|*}" "exit status $status: $output; log: $(log_of "$home")"
+    done
+    pass "install-dotnet.sh turns a release into --channel and a version into --version"
+
+    home=$(new_home)
+    for pair in '10.0.x|10.0.x is not a release or version' '10.0 --version 10.0.100|give 10.0 or --version, not both'; do
+        status=0
+        # shellcheck disable=SC2086 # the arguments are split on purpose
+        output=$(run_helper "$home" "$stubs/curl" install-dotnet.sh CURL_SOURCE="$stubs/files/dotnet-installer.sh" \
+            -- ${pair%%|*}) || status=$?
+        [[ $status -eq 2 && $output == *"${pair#*|}"* && -z $(log_of "$home") ]] ||
+            fail "install-dotnet.sh ${pair%%|*}" "exit status $status: $output"
+    done
+    pass "install-dotnet.sh rejects an unknown release, or one with --channel or --version, before downloading"
+}
+
+# The install helpers run against stubs, so nothing is downloaded or installed.
+check_install_helpers() {
+    make_stubs "$TEST_ROOT/stubs"
+    check_homebrew_helpers
+    check_dotnet_helper
+}
+
+# run_init_gitconfig HOME TOOLS [ARG...] prints the output of init-gitconfig.sh run
+# with HOME in an empty environment whose PATH holds only the stub directories
+# TOOLS and the core utilities it needs, so the gpg, gh, and glab installed here
+# never change the result, and returns its status.
+run_init_gitconfig() {
+    local home=$1 tools=$2
+    shift 2
+    env -i HOME="$home" PATH="$tools:$TEST_ROOT/gitconfig/core" \
+        "$BASH" "$HELPERS/init-gitconfig.sh" "$@" 2>&1
+}
+
+# init-gitconfig.sh creates a starter ~/.gitconfig, after which `git config
+# --global` writes there instead of the linked ~/.config/git/config. The starter
+# sets nothing on a machine without a usable gpg secret key, gh, or glab, and
+# turns each on when it is ready, naming a tool by its path unless the path needs
+# quoting; gpg is never run without a GnuPG home. An existing ~/.gitconfig or a
+# symlink in its place is left unchanged unless --force moves it to an unused
+# backup name first. --dry-run changes nothing, and an unknown argument is a
+# usage error. Stubs stand in for gpg (listing the keys in HOME/keys), gh, glab,
+# and date (fixing the backup name).
+check_init_gitconfig() {
+    local home other output status git dir cmd tools none spaced fixed expected backup
+    if ! command -v git >/dev/null; then
+        skip "init-gitconfig.sh" "git is not installed"
+        return
+    fi
+    git=$(command -v git)
+    dir="$TEST_ROOT/gitconfig"
+    tools="$dir/tools"
+    none="$dir/none"
+    spaced="$dir/spaced tools"
+    fixed="$dir/fixed-date"
+    mkdir -p "$dir/core" "$tools" "$none" "$spaced" "$fixed"
+    for cmd in awk bash cat date mv; do
+        ln -s "$(command -v "$cmd")" "$dir/core/$cmd"
+    done
+    cat >"$tools/gpg" <<'STUB'
+#!/usr/bin/env bash
+printf 'gpg %s\n' "$*" >>"$HOME/gpg.log"
+cat "$HOME/keys" 2>/dev/null || true
+STUB
+    printf '#!/usr/bin/env bash\n' >"$tools/gh"
+    cp "$tools/gh" "$tools/glab"
+    cp "$tools/gh" "$spaced/gh"
+    printf '#!/usr/bin/env bash\nprintf "20260102-030405\\n"\n' >"$fixed/date"
+    chmod +x "$tools/gpg" "$tools/gh" "$tools/glab" "$spaced/gh" "$fixed/date"
+
+    home=$(new_home)
+    mkdir -p "$home/.config/git"
+    cp "$REPO/home/.config/git/config" "$home/.config/git/config"
+    expected="Would create $home/.gitconfig with:
+  commit signing: off until gpg has a secret key
+  github.com and gist.github.com credentials: off; gh is not installed
+  gitlab.com credentials: off; glab is not installed"
+    status=0
+    output=$(run_init_gitconfig "$home" "$none" --dry-run) || status=$?
+    [[ $status -eq 0 && $output == "$expected" && ! -e $home/.gitconfig ]] ||
+        fail "init-gitconfig.sh --dry-run" "exit status $status: $output"
+    status=0
+    output=$(run_init_gitconfig "$home" "$none" --bogus) || status=$?
+    [[ $status -eq 2 && ! -e $home/.gitconfig ]] || fail "init-gitconfig.sh, usage" "exit status $status: $output"
+    pass "init-gitconfig.sh --dry-run creates nothing, and a bad argument is a usage error"
+
+    status=0
+    output=$(run_init_gitconfig "$home" "$none") || status=$?
+    [[ $status -eq 0 && -f $home/.gitconfig && ! -L $home/.gitconfig ]] ||
+        fail "init-gitconfig.sh, create" "exit status $status: $output"
+    output=$("$git" config --file "$home/.gitconfig" --list 2>&1) ||
+        fail "init-gitconfig.sh, create" "Git cannot read the starter file: $output"
+    [[ -z $output ]] || fail "init-gitconfig.sh, create" "the starter file sets: $output"
+    env -i HOME="$home" PATH="${git%/*}" GIT_CONFIG_NOSYSTEM=1 "$git" config --global user.name Tester
+    if [[ $("$git" config --file "$home/.gitconfig" user.name) != Tester ]] ||
+        ! cmp -s "$REPO/home/.config/git/config" "$home/.config/git/config"; then
+        fail "init-gitconfig.sh, create" "git config --global did not write to ~/.gitconfig"
+    fi
+    pass "init-gitconfig.sh creates a starter ~/.gitconfig, setting nothing without gpg keys, gh, or glab, that git config --global writes to"
+
+    other=$(new_home)
+    mkdir "$other/.gnupg"
+    printf 'sec:u:255:22:0123456789ABCDEF:1700000000:::u:::scESC:::+:::23::0:\n' >"$other/keys"
+    expected="commit.gpgsign=true
+gpg.program=$tools/gpg
+credential.https://github.com.helper=
+credential.https://github.com.helper=!$tools/gh auth git-credential
+credential.https://gist.github.com.helper=
+credential.https://gist.github.com.helper=!$tools/gh auth git-credential
+credential.https://gitlab.com.helper=
+credential.https://gitlab.com.helper=!$tools/glab auth git-credential"
+    status=0
+    output=$(run_init_gitconfig "$other" "$tools") || status=$?
+    [[ $status -eq 0 && $("$git" config --file "$other/.gitconfig" --list 2>&1) == "$expected" ]] ||
+        fail "init-gitconfig.sh, ready tools" "exit status $status: $output; file: $(cat "$other/.gitconfig")"
+    pass "init-gitconfig.sh turns on signing with a secret key, and gh and glab credentials when installed"
+
+    other=$(new_home)
+    mkdir "$other/.gnupg"
+    printf 'sec:e:255:22:0123456789ABCDEF:1600000000:1650000000::u:::scESC:::+:::23::0:\n' >"$other/keys"
+    expected="credential.https://github.com.helper=
+credential.https://github.com.helper=!gh auth git-credential
+credential.https://gist.github.com.helper=
+credential.https://gist.github.com.helper=!gh auth git-credential
+credential.https://gitlab.com.helper=
+credential.https://gitlab.com.helper=!$tools/glab auth git-credential"
+    status=0
+    output=$(run_init_gitconfig "$other" "$spaced:$tools") || status=$?
+    [[ $status -eq 0 && $("$git" config --file "$other/.gitconfig" --list 2>&1) == "$expected" ]] ||
+        fail "init-gitconfig.sh, expired key" "exit status $status: $output; file: $(cat "$other/.gitconfig")"
+    other=$(new_home)
+    status=0
+    output=$(run_init_gitconfig "$other" "$tools" --dry-run) || status=$?
+    [[ $status -eq 0 && $output == *'commit signing: off'* && ! -e $other/gpg.log ]] ||
+        fail "init-gitconfig.sh, no GnuPG home" "exit status $status: $output"
+    pass "init-gitconfig.sh skips an expired key, runs no gpg without a GnuPG home, and names a tool whose path needs quoting"
+
+    cp "$home/.gitconfig" "$home/before"
+    status=0
+    output=$(run_init_gitconfig "$home" "$tools") || status=$?
+    if [[ $status -ne 0 || $output != *'exists; leaving it unchanged'* ]] || ! cmp -s "$home/before" "$home/.gitconfig"; then
+        fail "init-gitconfig.sh, existing file" "exit status $status: $output"
+    fi
+    other=$(new_home)
+    ln -s "$other/missing" "$other/.gitconfig"
+    status=0
+    output=$(run_init_gitconfig "$other" "$tools") || status=$?
+    [[ $status -eq 0 && -L $other/.gitconfig && ! -e $other/missing ]] ||
+        fail "init-gitconfig.sh, symlink" "exit status $status: $output"
+    pass "init-gitconfig.sh leaves an existing ~/.gitconfig or a symlink unchanged"
+
+    backup="$home/.gitconfig.bak.20260102-030405"
+    status=0
+    output=$(run_init_gitconfig "$home" "$fixed" --dry-run --force) || status=$?
+    if [[ $status -ne 0 || $output != "Would move $home/.gitconfig to $backup."* || -e $backup ]] ||
+        ! cmp -s "$home/before" "$home/.gitconfig"; then
+        fail "init-gitconfig.sh --dry-run --force" "exit status $status: $output"
+    fi
+    : >"$backup"
+    status=0
+    output=$(run_init_gitconfig "$home" "$fixed" --force) || status=$?
+    if [[ $status -ne 0 || ! -f $home/.gitconfig || -n $("$git" config --file "$home/.gitconfig" --list 2>&1) ]] ||
+        ! cmp -s "$home/before" "$backup.1"; then
+        fail "init-gitconfig.sh --force" "exit status $status: $output"
+    fi
+    other=$(new_home)
+    printf '[user]\n\tname = Linked\n' >"$other/target"
+    ln -s "$other/target" "$other/.gitconfig"
+    status=0
+    output=$(run_init_gitconfig "$other" "$fixed" --force) || status=$?
+    [[ $status -eq 0 && -L $other/.gitconfig.bak.20260102-030405 && -f $other/.gitconfig && ! -L $other/.gitconfig &&
+        $(cat "$other/target") == *'name = Linked' ]] ||
+        fail "init-gitconfig.sh --force, symlink" "exit status $status: $output"
+    pass "init-gitconfig.sh --force moves the old file or symlink to an unused backup name, then writes a fresh starter"
+}
+
+# oh-my-posh.zsh resolves OHMYPOSH_THEME: bubblesextra by default, a bare name
+# from ~/.config/oh-my-posh/themes, or a path used as is; a missing theme leaves
+# the plain prompt without running oh-my-posh. A value set in ~/.zshrc.d/local.zsh
+# applies, because .zshrc's loop sources local.zsh before oh-my-posh.zsh. The
+# interactive-only guard is removed, and a stub oh-my-posh function prints the
+# theme that `oh-my-posh init` was given.
+check_prompt_selection() {
+    local home themes
+    home=$(new_home)
+    themes="$home/.config/oh-my-posh/themes"
+    mkdir -p "$themes" "$home/custom" "$home/.zshrc.d"
+    : >"$themes/bubblesextra.omp.json"
+    : >"$themes/jandedobbeleer.omp.json"
+    : >"$home/custom/mine.omp.json"
+    printf 'OHMYPOSH_THEME=jandedobbeleer\n' >"$home/.zshrc.d/local.zsh"
+    expect "oh-my-posh.zsh theme selection" \
+        "$themes/bubblesextra.omp.json|$themes/jandedobbeleer.omp.json|$home/custom/mine.omp.json||$themes/jandedobbeleer.omp.json" \
+        "$home" -- "$REPO/home/.zshrc.d/oh-my-posh.zsh" "$REPO/home/.zshrc" <<'ZSH'
+snippet="${$(<$1)/'[[ -o interactive ]] && '/}"
+oh-my-posh() { print -r -- "print -rn -- ${(q)4}" }
+for theme in '' jandedobbeleer "$HOME/custom/mine.omp.json" missing; do
+    OHMYPOSH_THEME=$theme
+    source <(print -r -- "$snippet")
+    print -rn -- '|'
+done
+# The same snippet through .zshrc's ~/.zshrc.d loop, after local.zsh.
+unset OHMYPOSH_THEME
+print -r -- "$snippet" >"$HOME/.zshrc.d/oh-my-posh.zsh"
+# compinit saves its dump with mv, and the sandbox PATH is empty.
+zmodload zsh/files
+source "$2"
+ZSH
+}
+
+# render_prompt THEME HOME DIR WIDTH prints the prompt that oh-my-posh renders for
+# zsh from the theme file THEME with HOME for the directory DIR at WIDTH columns,
+# without colors (--plain), and returns its status. env -i keeps out a live Oh My
+# Posh session, whose cached config would otherwise be rendered in place of --config.
+render_prompt() {
+    env -i HOME="$2" PATH="$PATH" LANG=en_US.UTF-8 TERM=xterm-256color \
+        oh-my-posh print primary --config "$1" --shell zsh --plain --pwd "$3" --terminal-width "$4" 2>&1
+}
+
+# Every theme except jandedobbeleer, which stays identical to upstream, starts its
+# top line with the date and time in the style of GNU date with a 12-hour clock,
+# preceded only by glyphs or brackets, and shows the directory on that line; a
+# theme with a right-aligned part moves that part to a line of its own when the
+# terminal is too narrow for both. Runs when oh-my-posh is installed. A template
+# error would print in place of the time (with a stray % or none at all).
+check_prompt_themes() {
+    local home dir theme name output status top
+    local clock='^[^[:alnum:]]*[A-Z][a-z]{2} [A-Z][a-z]{2} [ 0-9][0-9] [0-9]{2}:[0-9]{2}:[0-9]{2} (AM|PM) [^ ]+ [0-9]{4}'
+    if ! command -v oh-my-posh >/dev/null; then
+        skip "oh-my-posh themes render" "oh-my-posh is not installed"
+        return
+    fi
+    home=$(new_home)
+    dir="$home/prompt-dir"
+    mkdir "$dir"
+    for theme in "$REPO"/home/.config/oh-my-posh/themes/*.omp.json; do
+        name=${theme##*/}
+        name=${name%.omp.json}
+        [[ $name != jandedobbeleer ]] || continue
+        status=0
+        output=$(render_prompt "$theme" "$home" "$dir" 120) || status=$?
+        top=${output%%$'\n'*}
+        [[ $status -eq 0 && $output != *'%'* && $top =~ $clock && $top == *prompt-dir* ]] ||
+            fail "$name theme" "the clock does not lead the top line (exit status $status): $output"
+        if grep -q '"alignment": "right"' "$theme"; then
+            status=0
+            output=$(render_prompt "$theme" "$home" "$dir" 50) || status=$?
+            top=${output%%$'\n'*}
+            [[ $status -eq 0 && $top =~ $clock && $top != *prompt-dir* && $output == *prompt-dir* ]] ||
+                fail "$name theme, narrow terminal" "exit status $status: $output"
+        fi
+        pass "$name theme starts its top line with the date and time"
+    done
+}
+
+# .vimrc and tmux.conf load without errors, when vim and tmux are installed, and
+# .vimrc sets its ruler (colorcolumn) to column 120.
+check_editor_configs() {
+    local home output status
+    home=$(new_home)
+    if command -v vim >/dev/null; then
+        status=0
+        output=$(HOME="$home" vim -N -u "$REPO/home/.vimrc" -i NONE -n -es \
+            -c 'if v:errmsg != "" | cquit | endif' \
+            -c 'call writefile([&colorcolumn], "/dev/stdout")' -c 'qa!' 2>&1) || status=$?
+        [[ $status -eq 0 && $output == 120 ]] || fail ".vimrc loads" "exit status $status: $output"
+        pass ".vimrc loads, with its ruler at column 120"
+    else
+        skip ".vimrc loads" "vim is not installed"
+    fi
+    if command -v tmux >/dev/null; then
+        status=0
+        # A named server (-L) keeps the socket path short and apart from real sessions.
+        # tmux exits 0 even after an invalid option, printing only a message, so the
+        # output must be exactly the prefix that the file sets.
+        output=$(tmux -L "dotfiles-check-$$" -f /dev/null start-server \; \
+            source-file "$REPO/home/.config/tmux/tmux.conf" \; show-options -gv prefix \; \
+            kill-server 2>&1) || status=$?
+        [[ $status -eq 0 && $output == C-a ]] ||
+            fail "tmux.conf loads" "exit status $status: $output"
+        pass "tmux.conf loads"
+    else
+        skip "tmux.conf loads" "tmux is not installed"
+    fi
+}
+
+# tmux.conf sets the terminal title to start with "tmux", and turns a window's tab
+# red while any of its panes runs a privilege tool in the foreground, leaving
+# other tabs as tmux draws them. Copies of sleep named sudo and su stand in for
+# the tools: sudo in a window's only pane, su in a split pane that is not the
+# active one. Runs when tmux is installed.
+check_tmux_status() {
+    local dir socket tool attempt tabs plain sudo_tab su_tab titles title
+    if ! command -v tmux >/dev/null; then
+        skip "tmux status" "tmux is not installed"
+        return
+    fi
+    dir="$TEST_ROOT/tmux-tools"
+    mkdir -p "$dir"
+    for tool in sudo su; do
+        cp "$(command -v sleep)" "$dir/$tool"
+    done
+    # A named server (-L) keeps the test apart from real sessions.
+    socket="dotfiles-check-tabs-$$"
+    tmux -L "$socket" -f "$REPO/home/.config/tmux/tmux.conf" \
+        new-session -d -s check -x 160 -y 40 "sleep 30" \; \
+        new-window -d -t check:2 "$dir/sudo 30" \; \
+        new-window -d -t check:3 "sleep 30" \; \
+        split-window -d -t check:3 "$dir/su 30" ||
+        fail "tmux tabs" "could not start a tmux server"
+    # The panes' programs start after tmux returns; wait until they run.
+    for ((attempt = 0; attempt < 50; attempt++)); do
+        [[ $(tmux -L "$socket" display -p -t check:3 '#{P:#{pane_current_command} }') == 'sleep su ' &&
+            $(tmux -L "$socket" display -p -t check:2 '#{pane_current_command}') == sudo ]] && break
+        sleep 0.1
+    done
+    tabs=$(tmux -L "$socket" display -p -t check:1 '#{E:window-status-format}' \; \
+        display -p -t check:2 '#{E:window-status-format}' \; \
+        display -p -t check:3 '#{E:window-status-current-format}' 2>&1)
+    titles=$(tmux -L "$socket" show-options -gv set-titles 2>&1)
+    title=$(tmux -L "$socket" display -p -t check:1 '#{E:set-titles-string}' 2>&1)
+    tmux -L "$socket" kill-server 2>/dev/null || true
+    [[ $titles == on && $title == 'tmux: check:1:'* ]] ||
+        fail "tmux title" "set-titles '$titles', title '$title'"
+    pass "tmux sets the terminal title, starting with tmux"
+    plain=$(sed -n 1p <<<"$tabs")
+    sudo_tab=$(sed -n 2p <<<"$tabs")
+    su_tab=$(sed -n 3p <<<"$tabs")
+    [[ $plain != *'bg=red'* && $sudo_tab == '#[bg=red,fg=white,bold]2:'* && $su_tab == '#[bg=red,fg=white,bold]3:'* ]] ||
+        fail "tmux tabs" "unexpected tabs: $tabs"
+    pass "tmux turns a window's tab red while a pane runs sudo or su"
+}
+
+# Link, relink, status, and unlink every file under home/ in an empty home, then
+# dry-run the setup steps.
+check_manager_integration() {
+    local home setup_home completion_home path state
+    local -a paths=()
+    home=$(new_home)
+    # The expected links are every file under home/, found the way homeskillet
+    # discovers them (skipping .DS_Store and .git), so nothing here lists them.
+    while IFS= read -r -d '' path; do
+        paths+=("${path#"$REPO/home/"}")
+    done < <(find "$REPO/home" -name .git -prune -o \( -type f -o -type l \) ! -name .DS_Store -print0)
+    [[ ${#paths[@]} -gt 0 ]] || fail "link" "no files found under $REPO/home"
+
+    manage "$home" link --dry-run
+    [[ -z $(ls -A "$home") ]] || fail "link --dry-run" "it changed the test home"
+    pass "link --dry-run changes nothing"
+
+    manage "$home" link
+    manage "$home" link
+    for path in "${paths[@]}"; do
+        [[ -L $home/$path && $(readlink "$home/$path") == "$REPO/home/$path" ]] ||
+            fail "link" "$path does not link to $REPO/home/$path"
+    done
+    pass "link links every file under home/ and is idempotent"
+
+    manage "$home" status
+    while IFS=$'\t' read -r state _; do
+        [[ $state == linked ]] || fail "status" "unexpected state '$state'"
+    done <<<"$MANAGER_OUTPUT"
+    pass "status reports every file linked"
+
+    manage "$home" unlink
+    for path in "${paths[@]}"; do
+        [[ ! -e $home/$path && ! -L $home/$path ]] || fail "unlink" "$path remains"
+    done
+    pass "unlink removes every link"
+
+    # unlink leaves parent directories behind, so the dry run gets a fresh home.
+    setup_home=$(new_home)
+    manage "$setup_home" setup --dry-run
+    [[ -z $(ls -A "$setup_home") ]] || fail "setup --dry-run" "it changed the test home"
+    pass "setup --dry-run succeeds and changes nothing"
+
+    # homeskillet.zsh loads the manager's own completion, which registers for
+    # homeskillet after compinit. Its interactive-only guard is removed, because
+    # the sandbox shell is not interactive.
+    completion_home=$(new_home)
+    mkdir -p "$completion_home/bin"
+    ln -s "$MANAGER" "$completion_home/bin/homeskillet"
+    expect "homeskillet completion through the manager" _homeskillet "$completion_home" \
+        PATH="$completion_home/bin:/usr/bin:/bin" -- "$REPO/home/.zshrc.d/homeskillet.zsh" <<'ZSH'
+autoload -Uz compinit && compinit -u -D
+source <(print -r -- "${$(<$1)/'[[ -o interactive ]] && '/}")
+print -rn -- "${_comps[homeskillet]}"
+ZSH
+}
+
+# Main entry point for the test script. Parses arguments, sets up the environment,
+# and runs the shell checks, then the manager checks when a manager is given.
+main() {
+    case $# in
+        0) ;;
+        1)
+            if [[ $1 == -h || $1 == --help ]]; then
+                usage
+                return
+            fi
+            MANAGER=$(command -v -- "$1") || die "manager not found or not executable: $1"
+            [[ -f $MANAGER && -x $MANAGER ]] || die "manager is not an executable file: $1"
+            ;;
+        *)
+            usage >&2
+            exit 2
+            ;;
+    esac
+    setup
+
+    check_syntax
+    check_helpers
+    check_shell_path
+    check_helpers_path
+    check_login_files
+    check_snippets_without_tools
+    check_aws_region
+    check_telemetry_defaults
+    check_history
+    check_gcloud_path
+    check_dotnet_path
+    check_completion_quoting
+    check_homeskillet_completion
+    check_aliases
+    check_functions
+    check_localip
+    check_secret_scan
+    check_pre_commit_hook
+    check_install_helpers
+    check_init_gitconfig
+    check_editor_configs
+    check_tmux_status
+    check_prompt_selection
+    check_prompt_themes
+    printf 'Shell regression checks passed.\n'
+
+    if [[ -n $MANAGER ]]; then
+        check_manager_integration
+        printf 'Manager integration checks passed.\n'
+    fi
+}
+# Invoke the main function with all script arguments.
+main "$@"

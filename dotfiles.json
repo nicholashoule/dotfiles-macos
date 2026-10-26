@@ -1,0 +1,33 @@
+{
+  "setup": [
+    {
+      "name": "gitconfig",
+      "run": ["bash", "home/.local/share/helpers/sh/init-gitconfig.sh"],
+      "platforms": ["darwin"],
+      "creates": ".gitconfig"
+    },
+    {
+      "name": "homebrew",
+      "run": ["bash", "home/.local/share/helpers/sh/install-homebrew.sh"],
+      "platforms": ["darwin"],
+      "provides": "brew"
+    },
+    {
+      "name": "oh-my-posh",
+      "run": ["bash", "home/.local/share/helpers/sh/install-oh-my-posh.sh"],
+      "platforms": ["darwin"],
+      "provides": "oh-my-posh"
+    },
+    {
+      "name": "brew-bundle",
+      "run": ["bash", "home/.local/share/helpers/sh/brew-bundle.sh"],
+      "platforms": ["darwin"]
+    },
+    {
+      "name": "dotnet-sdk",
+      "run": ["bash", "home/.local/share/helpers/sh/install-dotnet.sh"],
+      "platforms": ["darwin"],
+      "creates": ".dotnet/dotnet"
+    }
+  ]
+}
