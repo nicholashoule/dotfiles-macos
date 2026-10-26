@@ -308,7 +308,7 @@ check_history() {
     local home
     home=$(new_home)
     # Some systems' /etc/zshenv, read even by zsh -f, set ZDOTDIR; history follows it.
-    expect "history.zsh settings" "zdotdir|50000|50000|on on on on" \
+    expect "history.zsh settings" "zdotdir|100000|100000|on on on on" \
         "$home" -- "$REPO/home/.zshrc.d/history.zsh" <<'ZSH'
 for attempt in 1 2; do
     source "$1"
@@ -320,6 +320,85 @@ location=elsewhere
 if [[ $HISTFILE == "${ZDOTDIR:-$HOME}/.zsh_history" ]]; then location=zdotdir; fi
 printf '%s|%s|%s|%s' "$location" "$HISTSIZE" "$SAVEHIST" "$states"
 ZSH
+}
+
+# history.zsh starts the archive from the history file, readable only by you,
+# only in an interactive shell and only once. Its zshaddhistory hook appends each
+# command with its time and returns 0, so zsh still saves it, and skips empty
+# lines, lines typed with a leading space, and a repeat of the line before; a
+# line break inside a command becomes a backslash and a new line. Its
+# interactive-only test is replaced for the sandbox shell.
+check_history_archive() {
+    local home
+    home=$(new_home)
+    expect "history.zsh archive" 'none|seeded|private|000000|on|echo one~for i in 1\~do :; done~echo two~' \
+        "$home" PATH=/usr/bin:/bin -- "$REPO/home/.zshrc.d/history.zsh" <<'ZSH'
+hist=${ZDOTDIR:-$HOME}/.zsh_history
+archive=$HOME/.local/state/zsh/history
+print -rl -- 'old untimed' ': 1700000000:0;git status' >$hist
+cp $hist $HOME/original
+source $1
+[[ -e $archive ]] || print -rn 'none|'
+interactive() { source <(sed 's/\[\[ -o interactive && /[[ /' $1) }
+interactive $1
+print x >>$hist
+interactive $1
+cmp -s $HOME/original $archive && print -rn 'seeded|'
+[[ $(ls -l $archive) == -rw-------* ]] && print -rn 'private|'
+statuses=()
+for line in 'echo one'$'\n' 'echo one'$'\n' ' secret'$'\n' $'\n' $'for i in 1\ndo :; done\n' 'echo two'$'\n'; do
+    __dotfiles_history_archive $line
+    statuses+=($?)
+done
+print -rn -- "${(j::)statuses}|"
+autoload -Uz add-zsh-hook
+(( ${zshaddhistory_functions[(Ie)__dotfiles_history_archive]} )) && print -rn 'on|'
+tail -n +3 $archive | while IFS= read -r l; do print -rn -- "${l#: <->:0;}~"; done
+ZSH
+}
+
+# hgrep searches the history archive, ignoring case, and prints each match with
+# its time, blank for a line saved without one; a time never matches the
+# pattern, and no match returns 1. Without an archive it searches the live
+# history.
+check_hgrep() {
+    local home expected
+    home=$(new_home)
+    cat >"$home/archive" <<'EOF'
+old untimed git log
+: 1700000000:0;git status
+: 1700000100:3;echo 1700000100
+: 1700000200:0;GIT push \
+git second line
+EOF
+    expected='                     old untimed git log
+2023-11-14 22:13:20  git status
+2023-11-14 22:16:40  GIT push \
+                     git second line
+|2023-11-14 22:15:00  echo 1700000100
+|1|live'
+    expect "hgrep" "$expected" "$home" TZ=UTC HISTARCHIVE="$home/archive" PATH=/usr/bin:/bin -- \
+        "$REPO/home/.zshrc.d/functions.zsh" <<'ZSH'
+source <(sed '/^\[\[ -o interactive \]\] || return 0$/d' $1)
+hgrep git
+print -rn '|'
+hgrep 17000
+print -rn '|'
+hgrep nothing
+print -rn "$?|"
+HISTARCHIVE=/nonexistent
+print -s 'git from memory'
+[[ $(hgrep 'from memory') == *'  git from memory' ]] && print -rn live
+ZSH
+}
+
+# Every helper names its author on an Author line under what it does.
+check_helper_headers() {
+    local helper
+    for helper in "$HELPERS"/*.sh; do
+        grep -q '^# Author: ' "$helper" || fail "helper headers" "${helper##*/} has no Author line"
+    done
+    pass "every helper names its author"
 }
 
 # gcp.zsh prepends an archive install's bin directory once, even when sourced twice.
@@ -987,6 +1066,78 @@ check_install_helpers() {
     check_dotnet_helper
 }
 
+# run_init_local HOME [ARG...] prints the output of init-local.sh run with HOME in
+# an empty environment holding only the core utilities, and returns its status.
+run_init_local() {
+    local home=$1
+    shift
+    env -i HOME="$home" PATH=/usr/bin:/bin "$BASH" "$HELPERS/init-local.sh" "$@" 2>&1
+}
+
+# init-local.sh creates ~/.zshrc.d/local.zsh, readable only by you and holding
+# only comments, so it changes nothing until a line is uncommented. It passes
+# zsh -n, and each example, uncommented, runs silently and keeps a single copy of
+# its PATH entry however often the file runs. An existing file is left alone
+# unless --force moves it to a backup first; a symlinked ~/.zshrc.d is never
+# written through; --dry-run creates nothing, and an unknown argument is a usage
+# error.
+check_init_local() {
+    local home other file output status examples
+    local -a backups
+    home=$(new_home)
+    file="$home/.zshrc.d/local.zsh"
+    status=0
+    output=$(run_init_local "$home" --dry-run) || status=$?
+    [[ $status -eq 0 && $output == "Would create $file." && ! -e $home/.zshrc.d ]] ||
+        fail "init-local.sh --dry-run" "exit status $status: $output"
+    status=0
+    output=$(run_init_local "$home" --bogus) || status=$?
+    [[ $status -eq 2 && ! -e $file ]] || fail "init-local.sh, usage" "exit status $status: $output"
+    pass "init-local.sh --dry-run creates nothing, and a bad argument is a usage error"
+
+    status=0
+    output=$(run_init_local "$home") || status=$?
+    [[ $status -eq 0 && -f $file && $(ls -l "$file") == '-rw-------'* ]] ||
+        fail "init-local.sh, create" "exit status $status: $output; $(ls -l "$file" 2>&1)"
+    if grep -q -v -E '^(#|$)' "$file"; then
+        fail "init-local.sh, create" "the starter sets something: $(grep -v -E '^(#|$)' "$file")"
+    fi
+    output=$("$ZSH_BIN" -n "$file" 2>&1) || fail "init-local.sh, create" "zsh -n: $output"
+    pass "init-local.sh creates ~/.zshrc.d/local.zsh with only comments, readable only by you"
+
+    examples="$home/examples.zsh"
+    sed -E 's/^# ((export |alias |zstyle |path=|[A-Z_]+=).*)$/\1/' "$file" >"$examples"
+    grep -q -v -E '^(#|$)' "$examples" || fail "init-local.sh, examples" "nothing to uncomment"
+    expect "init-local.sh examples run silently and keep one PATH copy" 1 "$home" -- "$examples" <<'ZSH'
+typeset -U path
+source "$1"
+source "$1"
+print -rn -- ${#${(M)path:#$HOME/opt/tool/bin}}
+ZSH
+
+    cp "$file" "$home/starter"
+    printf 'OHMYPOSH_THEME=emodipt\n' >"$file"
+    status=0
+    output=$(run_init_local "$home") || status=$?
+    [[ $status -eq 0 && $output == *'exists; leaving it unchanged'* && $(<"$file") == 'OHMYPOSH_THEME=emodipt' ]] ||
+        fail "init-local.sh, existing file" "exit status $status: $output"
+    status=0
+    output=$(run_init_local "$home" --force) || status=$?
+    backups=("$file".bak.*)
+    if [[ $status -ne 0 || ${#backups[@]} -ne 1 || ! -f ${backups[0]} ]] ||
+        [[ $(<"${backups[0]}") != 'OHMYPOSH_THEME=emodipt' ]] || ! cmp -s "$home/starter" "$file"; then
+        fail "init-local.sh --force" "exit status $status: $output"
+    fi
+    other=$(new_home)
+    mkdir "$other/target"
+    ln -s "$other/target" "$other/.zshrc.d"
+    status=0
+    output=$(run_init_local "$other") || status=$?
+    [[ $status -eq 1 && $output == *'is a symlink'* && -z $(ls -A "$other/target") ]] ||
+        fail "init-local.sh, symlinked directory" "exit status $status: $output"
+    pass "init-local.sh keeps an existing file unless --force backs it up, and never writes through a symlink"
+}
+
 # run_init_gitconfig HOME TOOLS [ARG...] prints the output of init-gitconfig.sh run
 # with HOME in an empty environment whose PATH holds only the stub directories
 # TOOLS and the core utilities it needs, so the gpg, gh, and glab installed here
@@ -1383,6 +1534,9 @@ main() {
     check_aws_region
     check_telemetry_defaults
     check_history
+    check_history_archive
+    check_hgrep
+    check_helper_headers
     check_gcloud_path
     check_dotnet_path
     check_completion_quoting
@@ -1395,6 +1549,7 @@ main() {
     check_pre_commit_hook
     check_install_helpers
     check_init_gitconfig
+    check_init_local
     check_editor_configs
     check_tmux_status
     check_prompt_selection

@@ -28,12 +28,42 @@ __dotfiles_usage() {
 
 # Shell {{{
 # hgrep PATTERN
-# Lists the history entries that match PATTERN, a zsh glob, ignoring case, with
-# the date and duration of each.
+# Searches every saved command for PATTERN (a grep pattern), ignoring case, and
+# prints each match with the date and time it started. It reads the history
+# archive (see history.zsh), which keeps the commands the live history has
+# dropped, or the live history when there is no archive. A line saved without a
+# time, such as the rest of a multi-line command, gets a blank one.
 hgrep() {
+    local line stamp when
+    local -a lines
     (( $# > 0 )) || { __dotfiles_usage 'hgrep PATTERN'; return; }
-    setopt local_options extended_glob
-    fc -Dlim "(#i)*${*}*" 1
+    __dotfiles_require grep sed awk || return
+    if [[ ! -r ${HISTARCHIVE-} ]]; then
+        fc -l -i 1 2>/dev/null | grep -i -- "$*"
+        return
+    fi
+    zmodload -F zsh/datetime b:strftime
+    # grep sees each command without its ": TIME:DURATION;" prefix, so a pattern
+    # never matches a time; awk then puts each match's time back by line number,
+    # reading the matches from a temporary file (=(...)) and then the archive.
+    # The output is read whole, because zsh reads a pipe a byte at a time, which
+    # is slow for many matches. \x1f separates the time, which may be empty,
+    # from the command.
+    lines=(${(f)"$(awk -F: '
+        FILENAME == ARGV[1] { cmd[$1] = substr($0, length($1) + 2); next }
+        FNR in cmd {
+            ts = ""
+            if (match($0, /^: [0-9]+:/)) ts = substr($0, 3, RLENGTH - 3)
+            print ts "\037" cmd[FNR]
+        }' =(sed -E 's/^: [0-9]+:[0-9]+;//' "$HISTARCHIVE" | grep -n -i -- "$*") "$HISTARCHIVE")"})
+    for line in $lines; do
+        stamp=${line%%$'\x1f'*} when=''
+        if [[ -n $stamp ]]; then
+            strftime -s when '%F %T' "$stamp"
+        fi
+        print -r -- "${(r:19:)when}  ${line#*$'\x1f'}"
+    done
+    (( $#lines ))
 }
 
 # paths

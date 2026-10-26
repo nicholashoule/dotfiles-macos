@@ -15,7 +15,9 @@
 #   5. ~/.zshrc.d/*.zsh           one file per tool, sourced in alphabetical order;
 #                                 prefix a name with 00- or zz- to run it first or last.
 #                                 Machine-specific settings go in an unmanaged
-#                                 ~/.zshrc.d/local.zsh, which loads with the others.
+#                                 ~/.zshrc.d/local.zsh, which the local setup step
+#                                 creates with commented examples and never links;
+#                                 it loads with the others.
 #
 # Startup cost: this runs for every new shell, so keep it fast.
 #   - typeset -U keeps PATH and fpath entries unique, so re-sourcing this file or

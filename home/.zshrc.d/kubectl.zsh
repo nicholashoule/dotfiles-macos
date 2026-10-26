@@ -1,6 +1,7 @@
 # kubectl
 # https://kubernetes.io/docs/concepts/configuration/organize-cluster-access-kubeconfig/
-# Uncomment defaults to use them; values already set take precedence.
+# Uncomment defaults to use them on every machine, or set them in
+# ~/.zshrc.d/local.zsh for this one; values already set take precedence.
 # Kubeconfig files hold cluster credentials; keep them out of this repository.
 # export KUBECONFIG=${KUBECONFIG:-$HOME/.kube/config}  # colon-separated files are merged
 # export KUBE_EDITOR=${KUBE_EDITOR:-vim}

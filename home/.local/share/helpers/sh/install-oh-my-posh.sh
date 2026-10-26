@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Install Oh My Posh with Homebrew and turn on its config auto-reload.
+# Author: Nicholas Houle (https://github.com/nicholashoule)
 #
 # Usage: install-oh-my-posh.sh
 #

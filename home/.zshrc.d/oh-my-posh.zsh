@@ -5,7 +5,7 @@
 # Font: set the terminal to a Nerd Font (~/.Brewfile installs font-meslo-lg-nerd-font)
 # OHMYPOSH_THEME picks the theme: the name of a theme in ~/.config/oh-my-posh/themes
 # (without .omp.json; bubblesextra by default) or a path to any theme file. Set it
-# in a file that loads earlier, such as ~/.zshrc.d/local.zsh, or export it first.
+# in ~/.zshrc.d/local.zsh, which loads earlier, or export it first.
 # A theme file that does not exist leaves zsh's plain prompt.
 # The generated prompt runs only if `oh-my-posh init` produced it successfully.
 # Config auto-reload is a saved setting, turned on once by

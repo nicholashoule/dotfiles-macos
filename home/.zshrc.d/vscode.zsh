@@ -3,7 +3,10 @@
 # The Homebrew cask links `code` into Homebrew's bin. Otherwise the command inside
 # the app bundle in /Applications or ~/Applications (~/.Brewfile's cask directory)
 # joins PATH. VS Code telemetry is a setting, not an environment variable: set
-# "telemetry.telemetryLevel": "off" in settings.json.
+# "telemetry.telemetryLevel": "off" in settings.json. There,
+# "extensions.showRecommendationsOnlyOnDemand": true hides the Extensions view's
+# Recommended section, and "extensions.ignoreRecommendations": true stops
+# recommendation pop-ups. VS Code writes settings.json, so it is never linked.
 if ! command -v code >/dev/null; then
     for vscode_bin in "/Applications/Visual Studio Code.app/Contents/Resources/app/bin" \
         "$HOME/Applications/Visual Studio Code.app/Contents/Resources/app/bin"; do

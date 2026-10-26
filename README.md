@@ -16,8 +16,9 @@ manager's Go source, tests, and binaries live in the `homeskillet` repository.
 - **Tools:** Git defaults, tmux, vim, and curl settings, a Brewfile, and
   `.hushlogin`.
 - **Helpers and setup steps:** a starter `~/.gitconfig` for your identity,
-  commit signing, and GitHub and GitLab credentials, and reviewed installers for
-  Homebrew, Oh My Posh, the Brewfile's packages, and the .NET SDK.
+  commit signing, and GitHub and GitLab credentials, a commented `local.zsh` for
+  this machine's overrides, and reviewed installers for Homebrew, Oh My Posh,
+  the Brewfile's packages, and the .NET SDK.
 - **Safety:** a pre-commit hook, CI, and `.gitignore` rules that keep secrets
   and personal details out of this public repository, plus regression checks.
 
@@ -119,6 +120,7 @@ running anything.
 | Step | Runs | Done when |
 | --- | --- | --- |
 | `gitconfig` | [init-gitconfig.sh](home/.local/share/helpers/sh/init-gitconfig.sh): a starter `~/.gitconfig` with commented examples, plus commit signing and the `gh` and `glab` credential helpers when the machine is ready for them | `~/.gitconfig` exists |
+| `local` | [init-local.sh](home/.local/share/helpers/sh/init-local.sh): a starter `~/.zshrc.d/local.zsh` for this machine's own settings, holding only commented examples | `~/.zshrc.d/local.zsh` exists |
 | `homebrew` | [install-homebrew.sh](home/.local/share/helpers/sh/install-homebrew.sh): Homebrew's official installer, which asks for your password | `brew` is on PATH or in `~/.local/bin` |
 | `oh-my-posh` | [install-oh-my-posh.sh](home/.local/share/helpers/sh/install-oh-my-posh.sh): the Homebrew formula, then config auto-reload turned on once | `oh-my-posh` is on PATH or in `~/.local/bin` |
 | `brew-bundle` | [brew-bundle.sh](home/.local/share/helpers/sh/brew-bundle.sh): `brew bundle` on `~/.Brewfile`, installing what is missing and upgrading what is outdated | never; it is offered on every run, because it also updates |
@@ -176,6 +178,7 @@ commands:
 | Helper | Does |
 | --- | --- |
 | [init-gitconfig.sh](home/.local/share/helpers/sh/init-gitconfig.sh) | Creates a starter `~/.gitconfig` unless one exists, even as a symlink; `--force` renames an existing one to a timestamped backup and replaces it; `--dry-run` only reports |
+| [init-local.sh](home/.local/share/helpers/sh/init-local.sh) | Creates `~/.zshrc.d/local.zsh`, readable only by you and holding only commented examples, unless one exists; `--force` renames an existing one to a timestamped backup and replaces it; `--dry-run` only reports |
 | [brew-bundle.sh](home/.local/share/helpers/sh/brew-bundle.sh) | Installs and upgrades everything `~/.Brewfile` lists; options pass through to `brew bundle`, for example `--no-upgrade` |
 | [install-dotnet.sh](home/.local/share/helpers/sh/install-dotnet.sh) | Installs a .NET SDK with Microsoft's `dotnet-install.sh`: the latest LTS, or the release or version you name, into `~/.dotnet` unless told otherwise, and `dotnet-core-uninstall` beside it |
 | [install-homebrew.sh](home/.local/share/helpers/sh/install-homebrew.sh) | Installs Homebrew with its official installer, unless it is already installed |
@@ -251,7 +254,8 @@ out of it:
    `credentials` or `credentials.*`, keys and keystores, everything in `.ssh`
    except `config` and public keys, tool files such as `.netrc`, `.npmrc`,
    `.pgpass`, and kubeconfig, zsh history and session files, and macOS Finder
-   files.
+   files. It also ignores `home/.zshrc.d/local.zsh`, which belongs only in your
+   home directory.
 2. The pre-commit hook, [.githooks/pre-commit](.githooks/pre-commit), runs
    [scripts/check-secrets.sh](scripts/check-secrets.sh) on what each commit
    would add. It blocks files that `.gitignore` ignores but were added with
@@ -304,7 +308,7 @@ prompt load only in interactive shells.
 | [functions.zsh](home/.zshrc.d/functions.zsh) | — | shell: `hgrep`, `paths`, `timer`; network: `allips`, `localip`, `publicip`, `sshfingerprint`; text: `urlencode`; terminal: `colors`, `truecolor` |
 | [gcp.zsh](home/.zshrc.d/gcp.zsh) | gcloud surveys and usage reporting off; `~/google-cloud-sdk/bin` added to PATH when present | `gcloud` completion for that install or the Homebrew cask |
 | [golang.zsh](home/.zshrc.d/golang.zsh) | `GOBIN`, or the first `GOPATH` entry's `bin`, added to PATH; Go telemetry off | — |
-| [history.zsh](home/.zshrc.d/history.zsh) | 50,000 entries with start times and durations, no duplicates, saved as each command finishes | — |
+| [history.zsh](home/.zshrc.d/history.zsh) | 100,000 entries with start times and durations, no duplicates, saved as each command finishes; every command also goes, with its time, to an archive that `hgrep` searches | — |
 | [homebrew.zsh](home/.zshrc.d/homebrew.zsh) | `HOMEBREW_NO_ANALYTICS=1` | — |
 | [homeskillet.zsh](home/.zshrc.d/homeskillet.zsh) | — | `homeskillet` completion, written by homeskillet itself (`homeskillet completion zsh`), so it always matches the installed version |
 | [kubectl.zsh](home/.zshrc.d/kubectl.zsh) | — | `kubectl` completion |
@@ -325,14 +329,17 @@ with dotfiles-linux; every extension on it supports macOS.
 `.zshrc` also sets `DO_NOT_TRACK=1`, a telemetry opt-out some tools honor. Go
 has no environment switch for telemetry, so `golang.zsh` runs `go telemetry off`
 once and Go keeps that setting. VS Code's telemetry is a setting instead:
-`"telemetry.telemetryLevel": "off"` in its `settings.json`. OpenTofu also reads
-the `TF_*` variables set in `terraform.zsh`. Oh My Posh's config auto-reload is
-a saved setting, so the snippet does not turn it on at each start;
-`install-oh-my-posh.sh` turns it on once, or run `oh-my-posh enable reload`
-after installing it another way.
+`"telemetry.telemetryLevel": "off"` in its `settings.json`, which VS Code writes
+itself and so is never linked.
+`"extensions.showRecommendationsOnlyOnDemand": true` hides the Extensions view's
+Recommended section, and `"extensions.ignoreRecommendations": true` stops
+recommendation pop-ups. OpenTofu also reads the `TF_*` variables set in
+`terraform.zsh`. Oh My Posh's config auto-reload is a saved setting, so the
+snippet does not turn it on at each start; `install-oh-my-posh.sh` turns it on
+once, or run `oh-my-posh enable reload` after installing it another way.
 
 Most snippets also list optional defaults as commented exports. Uncomment one
-to use it:
+to use it on every machine, or set it in `~/.zshrc.d/local.zsh` for this one:
 
 ```sh
 export CLOUDSDK_CORE_PROJECT=${CLOUDSDK_CORE_PROJECT:-example-project}
@@ -344,9 +351,18 @@ which reads `GOBIN` and `GOPATH` as it runs: set those in `golang.zsh` or with
 `go env -w`, not in a file that sorts after it. Prefix a snippet's name with
 `00-` or `zz-` to run it first or last.
 
-History settings are assigned directly, because `/etc/zshrc` sets them before
-any snippet runs. Start a command with a space to keep it out of history;
-override the sizes or options in a later file such as `local.zsh`.
+History has two layers, so no command is lost and no shell slows down. zsh
+reads the whole history file into every new shell and keeps the list in memory,
+so the live history, which up-arrow and Ctrl+R use, stays at 100,000 entries.
+Every command also goes, with its start time, to an archive that zsh never
+loads, `~/.local/state/zsh/history` (readable only by you), and `hgrep PATTERN`
+(a grep pattern, ignoring case) searches it, printing each match with when it
+started. The first interactive shell to find no archive starts it from
+`~/.zsh_history`, so switching loses nothing. Commands typed with a leading
+space are not archived either. History settings are assigned directly, because
+`/etc/zshrc` sets them before any snippet runs; override the sizes or options in
+a later file such as `local.zsh`. To move the archive, set `HISTARCHIVE` in a
+file that sorts before `history.zsh`, such as `00-local.zsh`.
 
 Installers that offer to edit `~/.zshrc` or `~/.zprofile`, such as gcloud's
 `install.sh`, the uv installer, and Homebrew's closing advice, would write
@@ -459,12 +475,13 @@ homeskillet never manages:
 
 | To change | Where |
 | --- | --- |
-| Environment, aliases, functions for one machine | `~/.zshrc.d/local.zsh`, created by you; it loads in alphabetical order with the snippets, so its assignments override defaults set before it, and `${VAR:-value}` defaults set after it yield to it |
+| Environment, aliases, functions for one machine | `~/.zshrc.d/local.zsh`, created by the `local` setup step with commented examples of the supported overrides and then yours; it loads in alphabetical order with the snippets, so its assignments override defaults set before it, and `${VAR:-value}` defaults set after it yield to it |
 | Git name, email, signing key, credential helper | `~/.gitconfig`, created by the `gitconfig` setup step and then yours: `git config --global` writes there; `init-gitconfig.sh --force` backs it up and writes a fresh starter |
 | Prompt theme | `OHMYPOSH_THEME` in `local.zsh`, which loads before `oh-my-posh.zsh`: a theme's name from `~/.config/oh-my-posh/themes`, such as `bubbles`, or a path to any theme file; every bundled theme except `jandedobbeleer` starts with the date and time at the left |
 | Go's `GOBIN`, `GOPATH`, or other settings | `go env -w`, which Go saves outside this repository |
 | Packages for one machine | `brew install`; `brew bundle` leaves packages that `~/.Brewfile` does not list alone |
 | Completion list colors | `zstyle ':completion:*' list-colors ...` in `local.zsh`, replacing the whole list; see [Shell Snippets](#shell-snippets) |
+| History sizes, archive location | `HISTSIZE` and `SAVEHIST` in `local.zsh`; `HISTARCHIVE` in a `~/.zshrc.d` file that sorts before `history.zsh`, such as `00-local.zsh` |
 | Terminal font and colors | the Terminal or iTerm2 profile settings |
 
 Shared settings belong in the repository files themselves: the clock format is
@@ -504,6 +521,9 @@ clone, so commit them deliberately.
   fixed the file; review and stage the fix, then commit again. To skip one hook
   for a reviewed commit, name its id: `SKIP=check-yaml git commit`. A first
   commit without network access fails until `pre-commit install-hooks` has run.
+- **An old command is missing from up-arrow or Ctrl+R:** the live history keeps
+  the newest 100,000 entries. `hgrep PATTERN` searches the archive, which keeps
+  every command since it started.
 - **A new shell starts slowly:** time it with `time zsh -i -c exit`, and find
   the slow snippet with `zsh -x -i -c exit 2>&1 | less`. `compinit`, completion
   generators, and `go env` run once per shell.
@@ -546,24 +566,26 @@ environment and a temporary home directory, so it never reads or changes your
 real home; its throwaway Git repositories ignore your global and system Git
 config, so commit signing or hooks set there never prompt. It needs neither Go
 nor homeskillet. It runs on the system Bash 3.2 and covers zsh syntax, PATH
-handling (including the helpers last), the AWS, Go, .NET, history, and telemetry
-defaults, completion quoting and list colors (matched against the default
-`LSCOLORS`), the alias and function snippets, the prompt theme selection, the
-secret scan (with throwaway repositories and fake secrets), the pre-commit hook,
-the install helpers (with stub `curl`, `brew`, and `uname` commands, so nothing
-is downloaded or installed), that the starter `~/.gitconfig` turns on signing
-and the `gh` and `glab` credential helpers only when each is ready (with stub
-`gpg`, `gh`, and `glab`), receives `git config --global`, and replaces a file
-only with `--force`, after backing it up, that `homeskillet.zsh` loads
-homeskillet's own completion only when it is generated successfully, and that
-every snippet stays silent when its tool is missing. When vim and tmux are
-installed, it also loads `.vimrc` and `tmux.conf`, fails on any error, and
-checks vim's ruler, tmux's terminal title, and the red tab of a window running
-`sudo` or `su` (stand-ins named after them, so nothing runs as root). When Oh My
-Posh is installed, it renders every theme except `jandedobbeleer` and requires
-the date and time at the start of its top line; checks whose tool is missing are
-reported as skipped. It stops at the first failure and exits 0 when every check
-passes, 1 when a check fails, and 2 on a usage error.
+handling (including the helpers last), the AWS, Go, .NET, history (including the
+archive and `hgrep`), and telemetry defaults, completion quoting and list colors
+(matched against the default `LSCOLORS`), the alias and function snippets, the
+prompt theme selection, the secret scan (with throwaway repositories and fake
+secrets), the pre-commit hook, the install helpers (with stub `curl`, `brew`,
+and `uname` commands, so nothing is downloaded or installed), that the starter
+`~/.gitconfig` turns on signing and the `gh` and `glab` credential helpers only
+when each is ready (with stub `gpg`, `gh`, and `glab`), receives
+`git config --global`, and replaces a file only with `--force`, after backing it
+up, that `init-local.sh` writes a comments-only `local.zsh` whose examples pass
+`zsh -n`, that `homeskillet.zsh` loads homeskillet's own completion only when it
+is generated successfully, and that every snippet stays silent when its tool is
+missing. When vim and tmux are installed, it also loads `.vimrc` and
+`tmux.conf`, fails on any error, and checks vim's ruler, tmux's terminal title,
+and the red tab of a window running `sudo` or `su` (stand-ins named after them,
+so nothing runs as root). When Oh My Posh is installed, it renders every theme
+except `jandedobbeleer` and requires the date and time at the start of its top
+line; checks whose tool is missing are reported as skipped. It stops at the
+first failure and exits 0 when every check passes, 1 when a check fails, and 2
+on a usage error.
 
 ShellCheck needs no options, so it also works on a single file and in editor
 integrations; no warnings are suppressed. It has no zsh mode, so the zsh files
@@ -636,6 +658,7 @@ the MIT License. Every theme except `jandedobbeleer` starts its top line with
 the date and time on a 12-hour clock (`Sun Oct 25 03:51:28 AM PDT 2026`):
 `bubbles` and `bubblesextra` add it at the left and move the right side of that
 line to a line of its own when both do not fit (`"overflow": "break"`), and
-`emodipt` shows the full date in its bracketed clock instead of only the time.
+`emodipt` shows the full date in its bracketed clock instead of only the time,
+and the full path (`~/projects/sys`) instead of `..` for each parent folder.
 `jandedobbeleer`, which keeps its clock on the right, is the upstream file
 unchanged.
