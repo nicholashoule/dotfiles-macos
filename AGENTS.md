@@ -89,6 +89,8 @@ to change it without breaking its guarantees.
 - Add or update a check in `tests/check.sh` for every behavior change, and
   README coverage for every new file under `home/`. homeskillet links every file
   there, so `dotfiles.json` declares only setup steps.
+- The `list-colors` style in `.zshrc` uses the colors its default `LSCOLORS`
+  gives `ls`; change both together, since the checks compare them.
 - A theme added to `home/.config/oh-my-posh/themes/` starts its top line with
   the date and time on a 12-hour clock (`time_format`
   `Mon Jan _2 03:04:05 PM MST 2006`), as every theme except the upstream
