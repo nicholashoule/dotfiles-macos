@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Install Homebrew with its official installer.
+# Author: Nicholas Houle (https://github.com/nicholashoule)
 #
 # Usage: install-homebrew.sh
 #

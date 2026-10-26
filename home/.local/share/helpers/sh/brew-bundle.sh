@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Install and upgrade everything ~/.Brewfile lists, with Homebrew Bundle.
+# Author: Nicholas Houle (https://github.com/nicholashoule)
 #
 # Usage: brew-bundle.sh [BREW BUNDLE OPTION...]
 #

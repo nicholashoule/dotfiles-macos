@@ -308,7 +308,7 @@ check_history() {
     local home
     home=$(new_home)
     # Some systems' /etc/zshenv, read even by zsh -f, set ZDOTDIR; history follows it.
-    expect "history.zsh settings" "zdotdir|50000|50000|on on on on" \
+    expect "history.zsh settings" "zdotdir|100000|100000|on on on on" \
         "$home" -- "$REPO/home/.zshrc.d/history.zsh" <<'ZSH'
 for attempt in 1 2; do
     source "$1"
@@ -320,6 +320,137 @@ location=elsewhere
 if [[ $HISTFILE == "${ZDOTDIR:-$HOME}/.zsh_history" ]]; then location=zdotdir; fi
 printf '%s|%s|%s|%s' "$location" "$HISTSIZE" "$SAVEHIST" "$states"
 ZSH
+}
+
+# history.zsh starts the archive from the history file, readable only by you,
+# only in an interactive shell and only once. Its zshaddhistory hook appends each
+# command with its time and returns 0, so zsh still saves it, and skips empty
+# lines, lines typed with a leading space, and a repeat of the line before; a
+# line break inside a command becomes a backslash and a new line. Its
+# interactive-only test is replaced for the sandbox shell.
+check_history_archive() {
+    local home
+    home=$(new_home)
+    expect "history.zsh archive" 'none|seeded|private|000000|on|echo one~for i in 1\~do :; done~echo two~' \
+        "$home" PATH=/usr/bin:/bin -- "$REPO/home/.zshrc.d/history.zsh" <<'ZSH'
+hist=${ZDOTDIR:-$HOME}/.zsh_history
+archive=$HOME/.local/state/zsh/history
+print -rl -- 'old untimed' ': 1700000000:0;git status' >$hist
+cp $hist $HOME/original
+source $1
+[[ -e $archive ]] || print -rn 'none|'
+interactive() { source <(sed 's/\[\[ -o interactive && /[[ /' $1) }
+interactive $1
+print x >>$hist
+interactive $1
+cmp -s $HOME/original $archive && print -rn 'seeded|'
+[[ $(ls -l $archive) == -rw-------* ]] && print -rn 'private|'
+statuses=()
+for line in 'echo one'$'\n' 'echo one'$'\n' ' secret'$'\n' $'\n' $'for i in 1\ndo :; done\n' 'echo two'$'\n'; do
+    __dotfiles_history_archive $line
+    statuses+=($?)
+done
+print -rn -- "${(j::)statuses}|"
+autoload -Uz add-zsh-hook
+(( ${zshaddhistory_functions[(Ie)__dotfiles_history_archive]} )) && print -rn 'on|'
+tail -n +3 $archive | while IFS= read -r l; do print -rn -- "${l#: <->:0;}~"; done
+ZSH
+}
+
+# hgrep searches the history archive, ignoring case, and prints each match with
+# its time, blank for a line saved without one; a time never matches the
+# pattern, and no match returns 1. Without an archive it searches the live
+# history.
+check_hgrep() {
+    local home expected
+    home=$(new_home)
+    cat >"$home/archive" <<'EOF'
+old untimed git log
+: 1700000000:0;git status
+: 1700000100:3;echo 1700000100
+: 1700000200:0;GIT push \
+git second line
+EOF
+    expected='                     old untimed git log
+2023-11-14 22:13:20  git status
+2023-11-14 22:16:40  GIT push \
+                     git second line
+|2023-11-14 22:15:00  echo 1700000100
+|1|live'
+    expect "hgrep" "$expected" "$home" TZ=UTC HISTARCHIVE="$home/archive" PATH=/usr/bin:/bin -- \
+        "$REPO/home/.zshrc.d/functions.zsh" <<'ZSH'
+source <(sed '/^\[\[ -o interactive \]\] || return 0$/d' $1)
+hgrep git
+print -rn '|'
+hgrep 17000
+print -rn '|'
+hgrep nothing
+print -rn "$?|"
+HISTARCHIVE=/nonexistent
+print -s 'git from memory'
+[[ $(hgrep 'from memory') == *'  git from memory' ]] && print -rn live
+ZSH
+}
+
+# code_settings_apply adds only the missing settings after the opening brace,
+# keeping a value you set and your comments, backs the file up once per change,
+# and changes nothing when all are there. An empty object takes no trailing
+# comma. It refuses a missing file and one whose first line is not {, and extra
+# arguments are a usage error.
+check_code_settings() {
+    local home expected settings_dir
+    home=$(new_home)
+    settings_dir="$home/Library/Application Support/Code/User"
+    mkdir -p "$settings_dir"
+    printf '%s\n' '{' '    // mine' '    "editor.fontSize": 14,' '    "extensions.ignoreRecommendations": false' '}' \
+        >"$settings_dir/settings.json"
+    expected='0|{
+    "telemetry.telemetryLevel": "off",
+    "extensions.showRecommendationsOnlyOnDemand": true,
+    // mine
+    "editor.fontSize": 14,
+    "extensions.ignoreRecommendations": false
+}
+|1|0|1|{
+    "telemetry.telemetryLevel": "off",
+    "extensions.ignoreRecommendations": true,
+    "extensions.showRecommendationsOnlyOnDemand": true
+}
+|1|1|{ "a": 1 }
+|2'
+    expect "code_settings_apply" "$expected" "$home" PATH=/usr/bin:/bin -- "$REPO/home/.zshrc.d/vscode.zsh" <<'ZSH'
+source $1
+settings="$HOME/Library/Application Support/Code/User/settings.json"
+code_settings_apply >/dev/null
+print -rn -- "$?|"
+cat $settings
+backups=($settings.bak.*(N))
+print -rn -- "|$#backups|"
+code_settings_apply >/dev/null
+print -rn -- "$?|"
+backups=($settings.bak.*(N))
+print -rn -- "$#backups|"
+printf '{\n}\n' >$HOME/empty.json
+code_settings_apply $HOME/empty.json >/dev/null
+cat $HOME/empty.json
+code_settings_apply $HOME/missing.json 2>/dev/null
+print -rn -- "|$?|"
+print '{ "a": 1 }' >$HOME/inline.json
+code_settings_apply $HOME/inline.json 2>/dev/null
+print -rn -- "$?|"
+cat $HOME/inline.json
+code_settings_apply a b 2>/dev/null
+print -rn -- "|$?"
+ZSH
+}
+
+# Every helper names its author on an Author line under what it does.
+check_helper_headers() {
+    local helper
+    for helper in "$HELPERS"/*.sh; do
+        grep -q '^# Author: ' "$helper" || fail "helper headers" "${helper##*/} has no Author line"
+    done
+    pass "every helper names its author"
 }
 
 # gcp.zsh prepends an archive install's bin directory once, even when sourced twice.
@@ -789,10 +920,11 @@ make_stubs() {
     mkdir -p "$dir/curl" "$dir/brew" "$dir/mac" "$dir/files/pkg"
     cat >"$dir/curl/curl" <<'STUB'
 #!/usr/bin/env bash
-# Copies $CURL_SOURCE (or, for a .tar.gz URL, $CURL_TARBALL) to the --output
-# file, or fails like `curl --fail` on a 404 when that is unset or CURL_FAIL is set.
-# It refuses a call whose first option is not --disable, which keeps ~/.curlrc
-# from changing how a helper downloads.
+# Logs the URL to ~/curl.log and copies $CURL_SOURCE (or, for a .tar.gz URL,
+# $CURL_TARBALL, or the file named like the URL's last part in $CURL_FILES) to
+# the --output file, or fails like `curl --fail` on a 404 when that is unset or
+# CURL_FAIL is set. It refuses a call whose first option is not --disable, which
+# keeps ~/.curlrc from changing how a helper downloads.
 out='' url='' source=''
 if [[ ${1-} != --disable ]]; then
     echo 'stub curl: --disable must be the first option' >&2
@@ -805,8 +937,10 @@ while [[ $# -gt 0 ]]; do
     esac
     shift
 done
+printf '%s\n' "$url" >>"$HOME/curl.log"
 source=${CURL_SOURCE-}
 if [[ $url == *.tar.gz ]]; then source=${CURL_TARBALL-}; fi
+if [[ -n ${CURL_FILES-} && -f $CURL_FILES/${url##*/} ]]; then source=$CURL_FILES/${url##*/}; fi
 if [[ -n ${CURL_FAIL-} || -z $source ]]; then
     echo 'curl: (22) The requested URL returned error: 404' >&2
     exit 22
@@ -815,12 +949,20 @@ cp "$source" "$out"
 STUB
     cat >"$dir/brew/brew" <<'STUB'
 #!/usr/bin/env bash
-# Logs its arguments; --prefix prints $BREW_PREFIX, and install puts a fake
-# oh-my-posh there that logs its arguments too.
+# Logs its arguments; --prefix prints $BREW_PREFIX. Installing the VS Code cask
+# puts a fake code there that prints a version, unless NO_CODE is set; any other
+# install puts a fake oh-my-posh there that logs its arguments.
 printf 'brew %s\n' "$*" >>"$LOG"
-case $1 in
+case $* in
     --prefix) printf '%s\n' "$BREW_PREFIX" ;;
-    install)
+    'install --cask visual-studio-code')
+        if [[ -z ${NO_CODE-} ]]; then
+            mkdir -p "$BREW_PREFIX/bin"
+            printf '#!/usr/bin/env bash\necho 1.0.0\n' >"$BREW_PREFIX/bin/code"
+            chmod +x "$BREW_PREFIX/bin/code"
+        fi
+        ;;
+    install*)
         mkdir -p "$BREW_PREFIX/bin"
         printf '#!/usr/bin/env bash\nprintf "oh-my-posh %%s\\n" "$*" >>"$LOG"\n' >"$BREW_PREFIX/bin/oh-my-posh"
         chmod +x "$BREW_PREFIX/bin/oh-my-posh"
@@ -830,7 +972,7 @@ STUB
     cat >"$dir/mac/uname" <<'STUB'
 #!/usr/bin/env bash
 case ${1-} in
-    -m) echo arm64 ;;
+    -m) echo "${UNAME_M:-arm64}" ;;
     *) echo Darwin ;;
 esac
 STUB
@@ -852,7 +994,7 @@ STUB
 # is installed, and otherwise download the installer to a file, check it, and
 # stop on a failed download before running anything.
 check_homebrew_helpers() {
-    local stubs home status output
+    local stubs home status output dir
     stubs="$TEST_ROOT/stubs"
 
     home=$(new_home)
@@ -888,6 +1030,59 @@ check_homebrew_helpers() {
     [[ $status -eq 0 && $(log_of "$home") == "brew install jandedobbeleer/oh-my-posh/oh-my-posh"$'\n'"brew --prefix"$'\n'"oh-my-posh enable reload" ]] ||
         fail "install-oh-my-posh.sh" "exit status $status: $output; log: $(log_of "$home")"
     pass "install-oh-my-posh.sh installs with brew and enables reload once"
+
+    # install-vscode.sh installs the cask and checks code, does nothing when code
+    # is on PATH, uses the code of an app installed some other way, and stops
+    # when code is missing afterward, when there is no Homebrew, or on extra
+    # arguments.
+    home=$(new_home)
+    status=0
+    output=$(run_helper "$home" "$stubs/brew" install-vscode.sh BREW_PREFIX="$home/brew" \
+        INSTALL_VSCODE_ROOT="$home/root") || status=$?
+    [[ $status -eq 0 && $output == "Installed VS Code: $home/brew/bin/code" &&
+        $(log_of "$home") == "brew install --cask visual-studio-code"$'\n'"brew --prefix" ]] ||
+        fail "install-vscode.sh" "exit status $status: $output; log: $(log_of "$home")"
+    home=$(new_home)
+    mkdir -p "$home/bin"
+    printf '#!/usr/bin/env bash\necho 1.0.0\n' >"$home/bin/code"
+    chmod +x "$home/bin/code"
+    status=0
+    output=$(run_helper "$home" "$home/bin:$stubs/brew" install-vscode.sh INSTALL_VSCODE_ROOT="$home/root") ||
+        status=$?
+    [[ $status -eq 0 && $output == *'already installed'* && -z $(log_of "$home") ]] ||
+        fail "install-vscode.sh, on PATH" "exit status $status: $output"
+    for dir in root/Applications Applications; do
+        home=$(new_home)
+        mkdir -p "$home/$dir/Visual Studio Code.app/Contents/Resources/app/bin"
+        printf '#!/usr/bin/env bash\necho 1.0.0\n' >"$home/$dir/Visual Studio Code.app/Contents/Resources/app/bin/code"
+        chmod +x "$home/$dir/Visual Studio Code.app/Contents/Resources/app/bin/code"
+        status=0
+        output=$(run_helper "$home" "$stubs/brew" install-vscode.sh INSTALL_VSCODE_ROOT="$home/root") || status=$?
+        [[ $status -eq 0 && $output == *"$home/$dir/Visual Studio Code.app"* && -z $(log_of "$home") ]] ||
+            fail "install-vscode.sh, app in $dir" "exit status $status: $output"
+    done
+    pass "install-vscode.sh installs the cask and checks code, or uses the code already there"
+
+    home=$(new_home)
+    status=0
+    output=$(run_helper "$home" "$stubs/brew" install-vscode.sh BREW_PREFIX="$home/brew" NO_CODE=1 \
+        INSTALL_VSCODE_ROOT="$home/root") || status=$?
+    [[ $status -eq 1 && $output == *'not available after the install'* ]] ||
+        fail "install-vscode.sh, no code afterward" "exit status $status: $output"
+    status=0
+    output=$(run_helper "$home" "$stubs/brew" install-vscode.sh INSTALL_VSCODE_ROOT="$home/root" -- extra) ||
+        status=$?
+    [[ $status -eq 2 ]] || fail "install-vscode.sh, usage" "exit status $status: $output"
+    if system_brew; then
+        skip "install-vscode.sh, no Homebrew" "Homebrew is installed in a default prefix"
+    else
+        home=$(new_home)
+        status=0
+        output=$(run_helper "$home" "$stubs/curl" install-vscode.sh INSTALL_VSCODE_ROOT="$home/root") || status=$?
+        [[ $status -eq 1 && $output == *'Homebrew is not installed'* ]] ||
+            fail "install-vscode.sh, no Homebrew" "exit status $status: $output"
+    fi
+    pass "install-vscode.sh stops when code is missing afterward, without Homebrew, or on extra arguments"
 
     home=$(new_home)
     status=0
@@ -980,11 +1175,208 @@ check_dotnet_helper() {
     pass "install-dotnet.sh rejects an unknown release, or one with --channel or --version, before downloading"
 }
 
+# go_archive DIR VERSION writes DIR/VERSION.darwin-arm64.tar.gz, a fake toolchain
+# whose go prints VERSION for `go env GOVERSION`, and prints its SHA-256.
+go_archive() {
+    local dir=$1 version=$2 sum
+    rm -rf "$dir/tree"
+    mkdir -p "$dir/tree/go/bin"
+    printf '%s\ntime 2026-01-01T00:00:00Z\n' "$version" >"$dir/tree/go/VERSION"
+    printf '#!/usr/bin/env bash\nif [[ $* == "env GOVERSION" ]]; then echo %s; fi\n' "$version" >"$dir/tree/go/bin/go"
+    printf '#!/usr/bin/env bash\n' >"$dir/tree/go/bin/gofmt"
+    chmod +x "$dir/tree/go/bin/go" "$dir/tree/go/bin/gofmt"
+    tar -czf "$dir/$version.darwin-arm64.tar.gz" -C "$dir/tree" go
+    if command -v shasum >/dev/null; then
+        sum=$(shasum -a 256 <"$dir/$version.darwin-arm64.tar.gz")
+    else
+        sum=$(sha256sum <"$dir/$version.darwin-arm64.tar.gz")
+    fi
+    printf '%s\n' "${sum%% *}"
+}
+
+# go_release VERSION SUM prints a release entry for go.dev's JSON list, with a
+# source file and a darwin-arm64 archive, formatted as go.dev formats it.
+go_release() {
+    printf ' {\n  "version": "%s",\n  "stable": true,\n  "files": [\n' "$1"
+    printf '   {\n    "filename": "%s.src.tar.gz",\n    "version": "%s",\n    "sha256": "%064d",\n    "kind": "source"\n   },\n' "$1" "$1" 0
+    printf '   {\n    "filename": "%s.darwin-arm64.tar.gz",\n    "os": "darwin",\n    "arch": "arm64",\n    "version": "%s",\n    "sha256": "%s",\n    "kind": "archive"\n   }\n  ]\n }' "$1" "$1" "$2"
+}
+
+# install-go.sh installs the newest patch of the release one behind the latest,
+# moves to a new patch, installs the latest with --latest or the version given
+# (found in the full list), only when its SHA-256 matches go.dev's list, links
+# go and gofmt into ~/.local/bin, and leaves a toolchain at that version alone.
+# It changes nothing on a wrong checksum, a version the list lacks, or an
+# install directory that is not a Go toolchain, leaves a go in ~/.local/bin that
+# is not its link alone, and refuses a bad argument or an unknown CPU before
+# downloading. The stub curl serves the list and the archives.
+check_go_installer() {
+    local stubs="$TEST_ROOT/stubs" files="$TEST_ROOT/go" home status output latest previous patched older
+    mkdir -p "$files"
+    latest=$(go_archive "$files" go1.27.3)
+    previous=$(go_archive "$files" go1.26.10)
+    patched=$(go_archive "$files" go1.26.11)
+    older=$(go_archive "$files" go1.25.0)
+    { printf '[\n'; go_release go1.27.3 "$latest"; printf ',\n'; go_release go1.26.10 "$previous"; printf ',\n'
+        go_release go1.25.0 "$older"; printf '\n]\n'; } >"$files/releases.json"
+    { printf '[\n'; go_release go1.27.3 "$latest"; printf ',\n'; go_release go1.26.11 "$patched"
+        printf '\n]\n'; } >"$files/patched-releases.json"
+    { printf '[\n'; go_release go1.27.3 "$latest"; printf ',\n'; go_release go1.26.10 "$(printf '%064d' 1)"
+        printf '\n]\n'; } >"$files/bad-releases.json"
+
+    home=$(new_home)
+    status=0
+    output=$(run_helper "$home" "$stubs/curl:$stubs/mac" install-go.sh CURL_SOURCE="$files/releases.json" \
+        CURL_FILES="$files") || status=$?
+    if [[ $status -ne 0 || $output != *'Installed go1.26.10'* ]] ||
+        [[ $(cat "$home/curl.log") != $'https://go.dev/dl/?mode=json\nhttps://go.dev/dl/go1.26.10.darwin-arm64.tar.gz' ]] ||
+        [[ $(head -n 1 "$home/.local/share/go/VERSION") != go1.26.10 ]] ||
+        [[ $(readlink "$home/.local/bin/go") != "$home/.local/share/go/bin/go" ]] ||
+        [[ $(readlink "$home/.local/bin/gofmt") != "$home/.local/share/go/bin/gofmt" ]]; then
+        fail "install-go.sh" "exit status $status: $output"
+    fi
+    status=0
+    output=$(run_helper "$home" "$stubs/curl:$stubs/mac" install-go.sh CURL_SOURCE="$files/releases.json" \
+        CURL_FILES="$files") || status=$?
+    [[ $status -eq 0 && $output == *'already installed'* && $(grep -c 'tar.gz' "$home/curl.log") -eq 1 ]] ||
+        fail "install-go.sh, up to date" "exit status $status: $output"
+    status=0
+    output=$(run_helper "$home" "$stubs/curl:$stubs/mac" install-go.sh CURL_SOURCE="$files/patched-releases.json" \
+        CURL_FILES="$files") || status=$?
+    [[ $status -eq 0 && $(head -n 1 "$home/.local/share/go/VERSION") == go1.26.11 && $(ls -A "$home/.local/share") == go ]] ||
+        fail "install-go.sh, new patch" "exit status $status: $output"
+    pass "install-go.sh installs the newest patch one release behind, links go and gofmt, keeps it, and moves to a new patch"
+
+    status=0
+    output=$(run_helper "$home" "$stubs/curl:$stubs/mac" install-go.sh CURL_SOURCE="$files/releases.json" \
+        CURL_FILES="$files" -- --latest) || status=$?
+    [[ $status -eq 0 && $(head -n 1 "$home/.local/share/go/VERSION") == go1.27.3 ]] ||
+        fail "install-go.sh --latest" "exit status $status: $output"
+    status=0
+    output=$(run_helper "$home" "$stubs/curl:$stubs/mac" install-go.sh CURL_SOURCE="$files/releases.json" \
+        CURL_FILES="$files" -- 1.25.0) || status=$?
+    [[ $status -eq 0 && $(head -n 1 "$home/.local/share/go/VERSION") == go1.25.0 &&
+        $(tail -n 2 "$home/curl.log") == $'https://go.dev/dl/?mode=json&include=all\nhttps://go.dev/dl/go1.25.0.darwin-arm64.tar.gz' ]] ||
+        fail "install-go.sh 1.25.0" "exit status $status: $output"
+    pass "install-go.sh installs the latest with --latest or the version given, replacing the old toolchain"
+
+    status=0
+    output=$(run_helper "$home" "$stubs/curl:$stubs/mac" install-go.sh CURL_SOURCE="$files/bad-releases.json" \
+        CURL_FILES="$files") || status=$?
+    [[ $status -eq 1 && $output == *'does not match its checksum'* && $(head -n 1 "$home/.local/share/go/VERSION") == go1.25.0 ]] ||
+        fail "install-go.sh, wrong checksum" "exit status $status: $output"
+    status=0
+    output=$(run_helper "$home" "$stubs/curl:$stubs/mac" install-go.sh CURL_SOURCE="$files/releases.json" \
+        CURL_FILES="$files" -- 1.99.0) || status=$?
+    [[ $status -eq 1 && $output == *'has no go1.99.0.darwin-arm64.tar.gz'* ]] ||
+        fail "install-go.sh, missing version" "exit status $status: $output"
+    home=$(new_home)
+    mkdir -p "$home/mine"
+    : >"$home/mine/notes"
+    status=0
+    output=$(run_helper "$home" "$stubs/curl:$stubs/mac" install-go.sh CURL_SOURCE="$files/releases.json" \
+        CURL_FILES="$files" GO_INSTALL_DIR="$home/mine") || status=$?
+    [[ $status -eq 1 && $output == *'is not a Go toolchain'* && $(ls -A "$home/mine") == notes && ! -e $home/curl.log ]] ||
+        fail "install-go.sh, not a toolchain" "exit status $status: $output"
+    pass "install-go.sh changes nothing on a wrong checksum, a missing version, or a directory that is not Go"
+
+    home=$(new_home)
+    mkdir -p "$home/.local/bin"
+    printf 'mine\n' >"$home/.local/bin/go"
+    status=0
+    output=$(run_helper "$home" "$stubs/curl:$stubs/mac" install-go.sh CURL_SOURCE="$files/releases.json" \
+        CURL_FILES="$files") || status=$?
+    [[ $status -eq 0 && $output == *'left'*'/.local/bin/go alone'* && $(cat "$home/.local/bin/go") == mine &&
+        -L $home/.local/bin/gofmt ]] || fail "install-go.sh, own go" "exit status $status: $output"
+    home=$(new_home)
+    status=0
+    output=$(run_helper "$home" "$stubs/curl:$stubs/mac" install-go.sh -- --newest) || status=$?
+    [[ $status -eq 2 && ! -e $home/curl.log ]] || fail "install-go.sh, usage" "exit status $status: $output"
+    status=0
+    output=$(run_helper "$home" "$stubs/curl:$stubs/mac" install-go.sh UNAME_M=ppc) || status=$?
+    [[ $status -eq 1 && $output == *'no macOS build'* && ! -e $home/curl.log ]] ||
+        fail "install-go.sh, unknown CPU" "exit status $status: $output"
+    pass "install-go.sh leaves its own go alone and refuses a bad argument or an unknown CPU before downloading"
+}
+
 # The install helpers run against stubs, so nothing is downloaded or installed.
 check_install_helpers() {
     make_stubs "$TEST_ROOT/stubs"
     check_homebrew_helpers
     check_dotnet_helper
+    check_go_installer
+}
+
+# run_init_local HOME [ARG...] prints the output of init-local.sh run with HOME in
+# an empty environment holding only the core utilities, and returns its status.
+run_init_local() {
+    local home=$1
+    shift
+    env -i HOME="$home" PATH=/usr/bin:/bin "$BASH" "$HELPERS/init-local.sh" "$@" 2>&1
+}
+
+# init-local.sh creates ~/.zshrc.d/local.zsh, readable only by you and holding
+# only comments, so it changes nothing until a line is uncommented. It passes
+# zsh -n, and each example, uncommented, runs silently and keeps a single copy of
+# its PATH entry however often the file runs. An existing file is left alone
+# unless --force moves it to a backup first; a symlinked ~/.zshrc.d is never
+# written through; --dry-run creates nothing, and an unknown argument is a usage
+# error.
+check_init_local() {
+    local home other file output status examples
+    local -a backups
+    home=$(new_home)
+    file="$home/.zshrc.d/local.zsh"
+    status=0
+    output=$(run_init_local "$home" --dry-run) || status=$?
+    [[ $status -eq 0 && $output == "Would create $file." && ! -e $home/.zshrc.d ]] ||
+        fail "init-local.sh --dry-run" "exit status $status: $output"
+    status=0
+    output=$(run_init_local "$home" --bogus) || status=$?
+    [[ $status -eq 2 && ! -e $file ]] || fail "init-local.sh, usage" "exit status $status: $output"
+    pass "init-local.sh --dry-run creates nothing, and a bad argument is a usage error"
+
+    status=0
+    output=$(run_init_local "$home") || status=$?
+    [[ $status -eq 0 && -f $file && $(ls -l "$file") == '-rw-------'* ]] ||
+        fail "init-local.sh, create" "exit status $status: $output; $(ls -l "$file" 2>&1)"
+    if grep -q -v -E '^(#|$)' "$file"; then
+        fail "init-local.sh, create" "the starter sets something: $(grep -v -E '^(#|$)' "$file")"
+    fi
+    output=$("$ZSH_BIN" -n "$file" 2>&1) || fail "init-local.sh, create" "zsh -n: $output"
+    pass "init-local.sh creates ~/.zshrc.d/local.zsh with only comments, readable only by you"
+
+    examples="$home/examples.zsh"
+    sed -E 's/^# ((export |alias |zstyle |path=|[A-Z_]+=).*)$/\1/' "$file" >"$examples"
+    grep -q -v -E '^(#|$)' "$examples" || fail "init-local.sh, examples" "nothing to uncomment"
+    expect "init-local.sh examples run silently and keep one PATH copy" 1 "$home" -- "$examples" <<'ZSH'
+typeset -U path
+source "$1"
+source "$1"
+print -rn -- ${#${(M)path:#$HOME/opt/tool/bin}}
+ZSH
+
+    cp "$file" "$home/starter"
+    printf 'OHMYPOSH_THEME=emodipt\n' >"$file"
+    status=0
+    output=$(run_init_local "$home") || status=$?
+    [[ $status -eq 0 && $output == *'exists; leaving it unchanged'* && $(<"$file") == 'OHMYPOSH_THEME=emodipt' ]] ||
+        fail "init-local.sh, existing file" "exit status $status: $output"
+    status=0
+    output=$(run_init_local "$home" --force) || status=$?
+    backups=("$file".bak.*)
+    if [[ $status -ne 0 || ${#backups[@]} -ne 1 || ! -f ${backups[0]} ]] ||
+        [[ $(<"${backups[0]}") != 'OHMYPOSH_THEME=emodipt' ]] || ! cmp -s "$home/starter" "$file"; then
+        fail "init-local.sh --force" "exit status $status: $output"
+    fi
+    other=$(new_home)
+    mkdir "$other/target"
+    ln -s "$other/target" "$other/.zshrc.d"
+    status=0
+    output=$(run_init_local "$other") || status=$?
+    [[ $status -eq 1 && $output == *'is a symlink'* && -z $(ls -A "$other/target") ]] ||
+        fail "init-local.sh, symlinked directory" "exit status $status: $output"
+    pass "init-local.sh keeps an existing file unless --force backs it up, and never writes through a symlink"
 }
 
 # run_init_gitconfig HOME TOOLS [ARG...] prints the output of init-gitconfig.sh run
@@ -1383,6 +1775,10 @@ main() {
     check_aws_region
     check_telemetry_defaults
     check_history
+    check_history_archive
+    check_hgrep
+    check_helper_headers
+    check_code_settings
     check_gcloud_path
     check_dotnet_path
     check_completion_quoting
@@ -1395,6 +1791,7 @@ main() {
     check_pre_commit_hook
     check_install_helpers
     check_init_gitconfig
+    check_init_local
     check_editor_configs
     check_tmux_status
     check_prompt_selection

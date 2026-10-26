@@ -7,6 +7,12 @@
       "creates": ".gitconfig"
     },
     {
+      "name": "local",
+      "run": ["bash", "home/.local/share/helpers/sh/init-local.sh"],
+      "platforms": ["darwin"],
+      "creates": ".zshrc.d/local.zsh"
+    },
+    {
       "name": "homebrew",
       "run": ["bash", "home/.local/share/helpers/sh/install-homebrew.sh"],
       "platforms": ["darwin"],
@@ -28,6 +34,18 @@
       "run": ["bash", "home/.local/share/helpers/sh/install-dotnet.sh"],
       "platforms": ["darwin"],
       "creates": ".dotnet/dotnet"
+    },
+    {
+      "name": "vscode",
+      "run": ["bash", "home/.local/share/helpers/sh/install-vscode.sh"],
+      "platforms": ["darwin"],
+      "provides": "code"
+    },
+    {
+      "name": "go",
+      "run": ["bash", "home/.local/share/helpers/sh/install-go.sh"],
+      "platforms": ["darwin"],
+      "provides": "go"
     }
   ]
 }

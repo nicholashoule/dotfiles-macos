@@ -61,6 +61,10 @@
 **/Brewfile.lock.json
 **/.Brewfile.lock.json
 
+# Machine-specific files belong only in the home directory: a copy under home/
+# would be linked to every machine and could be committed.
+home/.zshrc.d/local.zsh
+
 # Editors, macOS, and agent local state
 /.vscode/
 /.idea/
