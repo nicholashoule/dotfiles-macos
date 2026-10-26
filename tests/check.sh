@@ -920,10 +920,11 @@ make_stubs() {
     mkdir -p "$dir/curl" "$dir/brew" "$dir/mac" "$dir/files/pkg"
     cat >"$dir/curl/curl" <<'STUB'
 #!/usr/bin/env bash
-# Copies $CURL_SOURCE (or, for a .tar.gz URL, $CURL_TARBALL) to the --output
-# file, or fails like `curl --fail` on a 404 when that is unset or CURL_FAIL is set.
-# It refuses a call whose first option is not --disable, which keeps ~/.curlrc
-# from changing how a helper downloads.
+# Logs the URL to ~/curl.log and copies $CURL_SOURCE (or, for a .tar.gz URL,
+# $CURL_TARBALL, or the file named like the URL's last part in $CURL_FILES) to
+# the --output file, or fails like `curl --fail` on a 404 when that is unset or
+# CURL_FAIL is set. It refuses a call whose first option is not --disable, which
+# keeps ~/.curlrc from changing how a helper downloads.
 out='' url='' source=''
 if [[ ${1-} != --disable ]]; then
     echo 'stub curl: --disable must be the first option' >&2
@@ -936,8 +937,10 @@ while [[ $# -gt 0 ]]; do
     esac
     shift
 done
+printf '%s\n' "$url" >>"$HOME/curl.log"
 source=${CURL_SOURCE-}
 if [[ $url == *.tar.gz ]]; then source=${CURL_TARBALL-}; fi
+if [[ -n ${CURL_FILES-} && -f $CURL_FILES/${url##*/} ]]; then source=$CURL_FILES/${url##*/}; fi
 if [[ -n ${CURL_FAIL-} || -z $source ]]; then
     echo 'curl: (22) The requested URL returned error: 404' >&2
     exit 22
@@ -969,7 +972,7 @@ STUB
     cat >"$dir/mac/uname" <<'STUB'
 #!/usr/bin/env bash
 case ${1-} in
-    -m) echo arm64 ;;
+    -m) echo "${UNAME_M:-arm64}" ;;
     *) echo Darwin ;;
 esac
 STUB
@@ -1172,11 +1175,136 @@ check_dotnet_helper() {
     pass "install-dotnet.sh rejects an unknown release, or one with --channel or --version, before downloading"
 }
 
+# go_archive DIR VERSION writes DIR/VERSION.darwin-arm64.tar.gz, a fake toolchain
+# whose go prints VERSION for `go env GOVERSION`, and prints its SHA-256.
+go_archive() {
+    local dir=$1 version=$2 sum
+    rm -rf "$dir/tree"
+    mkdir -p "$dir/tree/go/bin"
+    printf '%s\ntime 2026-01-01T00:00:00Z\n' "$version" >"$dir/tree/go/VERSION"
+    printf '#!/usr/bin/env bash\nif [[ $* == "env GOVERSION" ]]; then echo %s; fi\n' "$version" >"$dir/tree/go/bin/go"
+    printf '#!/usr/bin/env bash\n' >"$dir/tree/go/bin/gofmt"
+    chmod +x "$dir/tree/go/bin/go" "$dir/tree/go/bin/gofmt"
+    tar -czf "$dir/$version.darwin-arm64.tar.gz" -C "$dir/tree" go
+    if command -v shasum >/dev/null; then
+        sum=$(shasum -a 256 <"$dir/$version.darwin-arm64.tar.gz")
+    else
+        sum=$(sha256sum <"$dir/$version.darwin-arm64.tar.gz")
+    fi
+    printf '%s\n' "${sum%% *}"
+}
+
+# go_release VERSION SUM prints a release entry for go.dev's JSON list, with a
+# source file and a darwin-arm64 archive, formatted as go.dev formats it.
+go_release() {
+    printf ' {\n  "version": "%s",\n  "stable": true,\n  "files": [\n' "$1"
+    printf '   {\n    "filename": "%s.src.tar.gz",\n    "version": "%s",\n    "sha256": "%064d",\n    "kind": "source"\n   },\n' "$1" "$1" 0
+    printf '   {\n    "filename": "%s.darwin-arm64.tar.gz",\n    "os": "darwin",\n    "arch": "arm64",\n    "version": "%s",\n    "sha256": "%s",\n    "kind": "archive"\n   }\n  ]\n }' "$1" "$1" "$2"
+}
+
+# install-go.sh installs the newest patch of the release one behind the latest,
+# moves to a new patch, installs the latest with --latest or the version given
+# (found in the full list), only when its SHA-256 matches go.dev's list, links
+# go and gofmt into ~/.local/bin, and leaves a toolchain at that version alone.
+# It changes nothing on a wrong checksum, a version the list lacks, or an
+# install directory that is not a Go toolchain, leaves a go in ~/.local/bin that
+# is not its link alone, and refuses a bad argument or an unknown CPU before
+# downloading. The stub curl serves the list and the archives.
+check_go_installer() {
+    local stubs="$TEST_ROOT/stubs" files="$TEST_ROOT/go" home status output latest previous patched older
+    mkdir -p "$files"
+    latest=$(go_archive "$files" go1.27.3)
+    previous=$(go_archive "$files" go1.26.10)
+    patched=$(go_archive "$files" go1.26.11)
+    older=$(go_archive "$files" go1.25.0)
+    { printf '[\n'; go_release go1.27.3 "$latest"; printf ',\n'; go_release go1.26.10 "$previous"; printf ',\n'
+        go_release go1.25.0 "$older"; printf '\n]\n'; } >"$files/releases.json"
+    { printf '[\n'; go_release go1.27.3 "$latest"; printf ',\n'; go_release go1.26.11 "$patched"
+        printf '\n]\n'; } >"$files/patched-releases.json"
+    { printf '[\n'; go_release go1.27.3 "$latest"; printf ',\n'; go_release go1.26.10 "$(printf '%064d' 1)"
+        printf '\n]\n'; } >"$files/bad-releases.json"
+
+    home=$(new_home)
+    status=0
+    output=$(run_helper "$home" "$stubs/curl:$stubs/mac" install-go.sh CURL_SOURCE="$files/releases.json" \
+        CURL_FILES="$files") || status=$?
+    if [[ $status -ne 0 || $output != *'Installed go1.26.10'* ]] ||
+        [[ $(cat "$home/curl.log") != $'https://go.dev/dl/?mode=json\nhttps://go.dev/dl/go1.26.10.darwin-arm64.tar.gz' ]] ||
+        [[ $(head -n 1 "$home/.local/share/go/VERSION") != go1.26.10 ]] ||
+        [[ $(readlink "$home/.local/bin/go") != "$home/.local/share/go/bin/go" ]] ||
+        [[ $(readlink "$home/.local/bin/gofmt") != "$home/.local/share/go/bin/gofmt" ]]; then
+        fail "install-go.sh" "exit status $status: $output"
+    fi
+    status=0
+    output=$(run_helper "$home" "$stubs/curl:$stubs/mac" install-go.sh CURL_SOURCE="$files/releases.json" \
+        CURL_FILES="$files") || status=$?
+    [[ $status -eq 0 && $output == *'already installed'* && $(grep -c 'tar.gz' "$home/curl.log") -eq 1 ]] ||
+        fail "install-go.sh, up to date" "exit status $status: $output"
+    status=0
+    output=$(run_helper "$home" "$stubs/curl:$stubs/mac" install-go.sh CURL_SOURCE="$files/patched-releases.json" \
+        CURL_FILES="$files") || status=$?
+    [[ $status -eq 0 && $(head -n 1 "$home/.local/share/go/VERSION") == go1.26.11 && $(ls -A "$home/.local/share") == go ]] ||
+        fail "install-go.sh, new patch" "exit status $status: $output"
+    pass "install-go.sh installs the newest patch one release behind, links go and gofmt, keeps it, and moves to a new patch"
+
+    status=0
+    output=$(run_helper "$home" "$stubs/curl:$stubs/mac" install-go.sh CURL_SOURCE="$files/releases.json" \
+        CURL_FILES="$files" -- --latest) || status=$?
+    [[ $status -eq 0 && $(head -n 1 "$home/.local/share/go/VERSION") == go1.27.3 ]] ||
+        fail "install-go.sh --latest" "exit status $status: $output"
+    status=0
+    output=$(run_helper "$home" "$stubs/curl:$stubs/mac" install-go.sh CURL_SOURCE="$files/releases.json" \
+        CURL_FILES="$files" -- 1.25.0) || status=$?
+    [[ $status -eq 0 && $(head -n 1 "$home/.local/share/go/VERSION") == go1.25.0 &&
+        $(tail -n 2 "$home/curl.log") == $'https://go.dev/dl/?mode=json&include=all\nhttps://go.dev/dl/go1.25.0.darwin-arm64.tar.gz' ]] ||
+        fail "install-go.sh 1.25.0" "exit status $status: $output"
+    pass "install-go.sh installs the latest with --latest or the version given, replacing the old toolchain"
+
+    status=0
+    output=$(run_helper "$home" "$stubs/curl:$stubs/mac" install-go.sh CURL_SOURCE="$files/bad-releases.json" \
+        CURL_FILES="$files") || status=$?
+    [[ $status -eq 1 && $output == *'does not match its checksum'* && $(head -n 1 "$home/.local/share/go/VERSION") == go1.25.0 ]] ||
+        fail "install-go.sh, wrong checksum" "exit status $status: $output"
+    status=0
+    output=$(run_helper "$home" "$stubs/curl:$stubs/mac" install-go.sh CURL_SOURCE="$files/releases.json" \
+        CURL_FILES="$files" -- 1.99.0) || status=$?
+    [[ $status -eq 1 && $output == *'has no go1.99.0.darwin-arm64.tar.gz'* ]] ||
+        fail "install-go.sh, missing version" "exit status $status: $output"
+    home=$(new_home)
+    mkdir -p "$home/mine"
+    : >"$home/mine/notes"
+    status=0
+    output=$(run_helper "$home" "$stubs/curl:$stubs/mac" install-go.sh CURL_SOURCE="$files/releases.json" \
+        CURL_FILES="$files" GO_INSTALL_DIR="$home/mine") || status=$?
+    [[ $status -eq 1 && $output == *'is not a Go toolchain'* && $(ls -A "$home/mine") == notes && ! -e $home/curl.log ]] ||
+        fail "install-go.sh, not a toolchain" "exit status $status: $output"
+    pass "install-go.sh changes nothing on a wrong checksum, a missing version, or a directory that is not Go"
+
+    home=$(new_home)
+    mkdir -p "$home/.local/bin"
+    printf 'mine\n' >"$home/.local/bin/go"
+    status=0
+    output=$(run_helper "$home" "$stubs/curl:$stubs/mac" install-go.sh CURL_SOURCE="$files/releases.json" \
+        CURL_FILES="$files") || status=$?
+    [[ $status -eq 0 && $output == *'left'*'/.local/bin/go alone'* && $(cat "$home/.local/bin/go") == mine &&
+        -L $home/.local/bin/gofmt ]] || fail "install-go.sh, own go" "exit status $status: $output"
+    home=$(new_home)
+    status=0
+    output=$(run_helper "$home" "$stubs/curl:$stubs/mac" install-go.sh -- --newest) || status=$?
+    [[ $status -eq 2 && ! -e $home/curl.log ]] || fail "install-go.sh, usage" "exit status $status: $output"
+    status=0
+    output=$(run_helper "$home" "$stubs/curl:$stubs/mac" install-go.sh UNAME_M=ppc) || status=$?
+    [[ $status -eq 1 && $output == *'no macOS build'* && ! -e $home/curl.log ]] ||
+        fail "install-go.sh, unknown CPU" "exit status $status: $output"
+    pass "install-go.sh leaves its own go alone and refuses a bad argument or an unknown CPU before downloading"
+}
+
 # The install helpers run against stubs, so nothing is downloaded or installed.
 check_install_helpers() {
     make_stubs "$TEST_ROOT/stubs"
     check_homebrew_helpers
     check_dotnet_helper
+    check_go_installer
 }
 
 # run_init_local HOME [ARG...] prints the output of init-local.sh run with HOME in

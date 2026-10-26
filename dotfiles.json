@@ -40,6 +40,12 @@
       "run": ["bash", "home/.local/share/helpers/sh/install-vscode.sh"],
       "platforms": ["darwin"],
       "provides": "code"
+    },
+    {
+      "name": "go",
+      "run": ["bash", "home/.local/share/helpers/sh/install-go.sh"],
+      "platforms": ["darwin"],
+      "provides": "go"
     }
   ]
 }
