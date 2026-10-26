@@ -354,6 +354,38 @@ printf '%s %s' "$PATH" "$DOTNET_ROOT"
 ZSH
 }
 
+# .zshrc colors completion lists: options green, other words that are not files
+# yellow, and files by type in the colors the default LSCOLORS gives ls. The
+# expected file colors are converted here from that LSCOLORS (a letter per
+# foreground and background; uppercase is bold), so the two cannot drift apart.
+check_completion_colors() {
+    local home
+    home=$(new_home)
+    expect ".zshrc completion list colors" ok "$home" -- "$REPO/home/.zshrc" <<'ZSH'
+# compinit saves its dump with mv, and the sandbox PATH is empty.
+zmodload zsh/files
+source "$1"
+zstyle -a ':completion:*' list-colors actual
+keys=(di ln so pi ex bd cd su sg tw ow)
+typeset -A code=(a 0 b 1 c 2 d 3 e 4 f 5 g 6 h 7)
+expected=('=-*=00;32' 'no=00;33')
+for i in {1..11}; do
+    fg=${LSCOLORS[2*i-1]} bg=${LSCOLORS[2*i]}
+    attrs=()
+    if [[ $fg == [A-H] ]]; then attrs+=(01); fi
+    if [[ $fg != x ]]; then attrs+=(3${code[${(L)fg}]}); fi
+    if [[ $bg != x ]]; then attrs+=(4${code[${(L)bg}]}); fi
+    expected+=("${keys[i]}=${(j.;.)attrs}")
+done
+expected+=('fi=0')
+if [[ ${(j.:.)actual} == "${(j.:.)expected}" ]]; then
+    print -rn ok
+else
+    print -rn -- "${(j.:.)actual} instead of ${(j.:.)expected}"
+fi
+ZSH
+}
+
 # bashcompinit's `complete -C` evaluates its command, so the snippets quote the
 # completer path with ${(q)...}; a completer in a directory with a space must run.
 check_completion_quoting() {
@@ -1354,6 +1386,7 @@ main() {
     check_gcloud_path
     check_dotnet_path
     check_completion_quoting
+    check_completion_colors
     check_homeskillet_completion
     check_aliases
     check_functions

@@ -289,8 +289,8 @@ each window, so every one of these files runs there.
   `/usr/local`, after `/etc/zprofile`'s `path_helper`, so Homebrew stays first.
 - [.zshrc](home/.zshrc) puts `~/.local/bin` and `~/bin` first on PATH and the
   helpers last, sets `DO_NOT_TRACK=1` and the BSD `ls` colors, loads completion
-  (with Homebrew's zsh functions), and then sources every file in `~/.zshrc.d`
-  in alphabetical order.
+  (with Homebrew's zsh functions) and its list colors, and then sources every
+  file in `~/.zshrc.d` in alphabetical order.
 
 Environment defaults apply whether or not a tool is installed; tool commands run
 only when the tool is on PATH, and aliases, functions, completions, and the
@@ -358,6 +358,21 @@ kubeconfig files, and settings written by `aws configure` or
 `compinit -i` skips completion directories that others can write to rather than
 asking at every start, so completions from such a directory do not load (see
 [Troubleshooting](#troubleshooting)).
+
+Completion lists are in color, set by `.zshrc`'s `list-colors` style:
+
+| Candidate | Color |
+| --- | --- |
+| Options, anything starting with `-`, such as `--force` | green (`00;32`) |
+| Other words that are not files, such as `homeskillet link` | yellow (`no=00;33`) |
+| Files, by type | the colors the default `LSCOLORS` gives `ls`: directories bold cyan, symlinks magenta, executables red |
+
+zsh lets a pattern such as `=-*` win over a file's type color, which is also why
+the part already typed is not highlighted: such a pattern would hide the type
+colors. The colors use GNU `ls` codes even on macOS, whose BSD `ls` reads
+`LSCOLORS` instead, and the checks require them to match the default
+`LSCOLORS`. After changing `LSCOLORS`, or to change a color, set the style again
+in `local.zsh`, where the last setting wins.
 
 ## Git, Editors, and Login
 
@@ -449,6 +464,7 @@ homeskillet never manages:
 | Prompt theme | `OHMYPOSH_THEME` in `local.zsh`, which loads before `oh-my-posh.zsh`: a theme's name from `~/.config/oh-my-posh/themes`, such as `bubbles`, or a path to any theme file; every bundled theme except `jandedobbeleer` starts with the date and time at the left |
 | Go's `GOBIN`, `GOPATH`, or other settings | `go env -w`, which Go saves outside this repository |
 | Packages for one machine | `brew install`; `brew bundle` leaves packages that `~/.Brewfile` does not list alone |
+| Completion list colors | `zstyle ':completion:*' list-colors ...` in `local.zsh`, replacing the whole list; see [Shell Snippets](#shell-snippets) |
 | Terminal font and colors | the Terminal or iTerm2 profile settings |
 
 Shared settings belong in the repository files themselves: the clock format is
@@ -531,23 +547,23 @@ real home; its throwaway Git repositories ignore your global and system Git
 config, so commit signing or hooks set there never prompt. It needs neither Go
 nor homeskillet. It runs on the system Bash 3.2 and covers zsh syntax, PATH
 handling (including the helpers last), the AWS, Go, .NET, history, and telemetry
-defaults, completion quoting, the alias and function snippets, the prompt theme
-selection, the secret scan (with throwaway repositories and fake secrets), the
-pre-commit hook, the install helpers (with stub `curl`, `brew`, and `uname`
-commands, so nothing is downloaded or installed), that the starter
-`~/.gitconfig` turns on signing and the `gh` and `glab` credential helpers only
-when each is ready (with stub `gpg`, `gh`, and `glab`), receives
-`git config --global`, and replaces a file only with `--force`, after backing it
-up, that `homeskillet.zsh` loads homeskillet's own completion only when it is
-generated successfully, and that every snippet stays silent when its tool is
-missing. When vim and
-tmux are installed, it also loads `.vimrc` and `tmux.conf`, fails on any error,
-and checks vim's ruler, tmux's terminal title, and the red tab of a window
-running `sudo` or `su` (stand-ins named after them, so nothing runs as root).
-When Oh My Posh is installed, it renders every theme except `jandedobbeleer` and
-requires the date and time at the start of its top line; checks whose tool is
-missing are reported as skipped. It stops at the first failure and exits 0 when
-every check passes, 1 when a check fails, and 2 on a usage error.
+defaults, completion quoting and list colors (matched against the default
+`LSCOLORS`), the alias and function snippets, the prompt theme selection, the
+secret scan (with throwaway repositories and fake secrets), the pre-commit hook,
+the install helpers (with stub `curl`, `brew`, and `uname` commands, so nothing
+is downloaded or installed), that the starter `~/.gitconfig` turns on signing
+and the `gh` and `glab` credential helpers only when each is ready (with stub
+`gpg`, `gh`, and `glab`), receives `git config --global`, and replaces a file
+only with `--force`, after backing it up, that `homeskillet.zsh` loads
+homeskillet's own completion only when it is generated successfully, and that
+every snippet stays silent when its tool is missing. When vim and tmux are
+installed, it also loads `.vimrc` and `tmux.conf`, fails on any error, and
+checks vim's ruler, tmux's terminal title, and the red tab of a window running
+`sudo` or `su` (stand-ins named after them, so nothing runs as root). When Oh My
+Posh is installed, it renders every theme except `jandedobbeleer` and requires
+the date and time at the start of its top line; checks whose tool is missing are
+reported as skipped. It stops at the first failure and exits 0 when every check
+passes, 1 when a check fails, and 2 on a usage error.
 
 ShellCheck needs no options, so it also works on a single file and in editor
 integrations; no warnings are suppressed. It has no zsh mode, so the zsh files

@@ -49,14 +49,25 @@ export LSCOLORS=${LSCOLORS:-Gxfxcxdxbxegedabagacad}
 # directories that others can write to instead of prompting; if Homebrew
 # completions go missing, run: chmod -R go-w "$(brew --prefix)/share"
 # bashcompinit adds `complete` for tools that ship bash-style completion.
-# Completion lists use the default colors.
 if [[ -n ${HOMEBREW_PREFIX-} ]]; then
     fpath=("$HOMEBREW_PREFIX/share/zsh/site-functions" $fpath)
 fi
 autoload -Uz compinit bashcompinit
 compinit -i
 bashcompinit
-zstyle ':completion:*' list-colors ''
+
+# Completion list colors (zsh's list-colors, in GNU ls color codes): options
+# (anything starting with -) in green, words that are not files, such as
+# subcommands, in yellow (no), and files by type in the colors the default
+# LSCOLORS above gives ls (directories bold cyan, symlinks magenta, executables
+# red), so a list matches ls. A pattern such as =-* wins over a file's type
+# color, so the part already typed is not highlighted: that pattern would hide
+# the type colors. After changing LSCOLORS, or to change a color, set this style
+# again in ~/.zshrc.d/local.zsh; the last setting wins.
+zstyle ':completion:*' list-colors \
+    '=-*=00;32' 'no=00;33' \
+    'di=01;36' 'ln=35' 'so=32' 'pi=33' 'ex=31' 'bd=34;46' 'cd=34;43' \
+    'su=30;41' 'sg=30;46' 'tw=30;42' 'ow=30;43' 'fi=0'
 
 # User specific aliases and functions
 # (N) skips the loop when there are no snippets; -f skips dangling links (for
