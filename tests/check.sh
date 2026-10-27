@@ -1209,7 +1209,10 @@ go_release() {
 # It changes nothing on a wrong checksum, a version the list lacks, or an
 # install directory that is not a Go toolchain, leaves a go in ~/.local/bin that
 # is not its link alone, and refuses a bad argument or an unknown CPU before
-# downloading. The stub curl serves the list and the archives.
+# downloading. It keeps a newer toolchain unless a version is named, reads
+# versions with GOTOOLCHAIN=local, picks stable releases by number from a list
+# in any order or layout, and changes nothing with --dry-run. The stub curl
+# serves the list and the archives.
 check_go_installer() {
     local stubs="$TEST_ROOT/stubs" files="$TEST_ROOT/go" home status output latest previous patched older
     mkdir -p "$files"
@@ -1296,7 +1299,63 @@ check_go_installer() {
     output=$(run_helper "$home" "$stubs/curl:$stubs/mac" install-go.sh UNAME_M=ppc) || status=$?
     [[ $status -eq 1 && $output == *'no macOS build'* && ! -e $home/curl.log ]] ||
         fail "install-go.sh, unknown CPU" "exit status $status: $output"
+    status=0
+    output=$(run_helper "$home" "$stubs/curl:$stubs/mac" install-go.sh -- --latest 1.25.0) || status=$?
+    [[ $status -eq 2 && $output == *'not both'* && ! -e $home/curl.log ]] ||
+        fail "install-go.sh --latest 1.25.0" "exit status $status: $output"
     pass "install-go.sh leaves its own go alone and refuses a bad argument or an unknown CPU before downloading"
+
+    # A newer toolchain, as --latest installs, stays on a plain run.
+    home=$(new_home)
+    status=0
+    output=$(run_helper "$home" "$stubs/curl:$stubs/mac" install-go.sh CURL_SOURCE="$files/releases.json" \
+        CURL_FILES="$files" -- --latest) || status=$?
+    [[ $status -eq 0 && $(head -n 1 "$home/.local/share/go/VERSION") == go1.27.3 ]] ||
+        fail "install-go.sh --latest, new home" "exit status $status: $output"
+    status=0
+    output=$(run_helper "$home" "$stubs/curl:$stubs/mac" install-go.sh CURL_SOURCE="$files/releases.json" \
+        CURL_FILES="$files") || status=$?
+    [[ $status -eq 0 && $output == *'go1.27.3 in '*' is newer than go1.26.10; left alone'* &&
+        $(head -n 1 "$home/.local/share/go/VERSION") == go1.27.3 && $(grep -c 'tar.gz' "$home/curl.log") -eq 1 ]] ||
+        fail "install-go.sh, newer installed" "exit status $status: $output"
+    pass "install-go.sh leaves a newer toolchain alone unless a version is named"
+
+    # Versions are read with GOTOOLCHAIN=local: this go reports another version
+    # without it, as one switched by a go.mod asking for a newer toolchain would.
+    cat >"$home/.local/share/go/bin/go" <<'STUB'
+#!/usr/bin/env bash
+if [[ ${GOTOOLCHAIN-} == local ]]; then echo go1.27.3; else echo go1.99.0; fi
+STUB
+    status=0
+    output=$(run_helper "$home" "$stubs/curl:$stubs/mac" install-go.sh CURL_SOURCE="$files/releases.json" \
+        CURL_FILES="$files" -- --latest) || status=$?
+    [[ $status -eq 0 && $output == *'go1.27.3 is already installed'* ]] ||
+        fail "install-go.sh, GOTOOLCHAIN" "exit status $status: $output"
+    pass "install-go.sh reads versions with GOTOOLCHAIN=local, so a go.mod cannot switch the toolchain"
+
+    # --dry-run changes nothing. Releases count by version number and only when
+    # stable, wherever they are in the list, and the list may be on one line.
+    home=$(new_home)
+    status=0
+    output=$(run_helper "$home" "$stubs/curl:$stubs/mac" install-go.sh CURL_SOURCE="$files/releases.json" \
+        CURL_FILES="$files" -- --dry-run) || status=$?
+    [[ $status -eq 0 &&
+        $output == "Would install go1.26.10 from https://go.dev/dl/go1.26.10.darwin-arm64.tar.gz into $home/.local/share/go." &&
+        ! -e $home/.local && $(cat "$home/curl.log") == 'https://go.dev/dl/?mode=json' ]] ||
+        fail "install-go.sh --dry-run" "exit status $status: $output"
+    { printf '['; go_release go1.26.10 "$previous"; printf ','; go_release go1.28rc1 "$(printf '%064d' 2)"; printf ','
+        go_release go1.27.3 "$latest"; printf ']'; } | tr -d '\n' >"$files/mixed-releases.json"
+    status=0
+    output=$(run_helper "$home" "$stubs/curl:$stubs/mac" install-go.sh CURL_SOURCE="$files/mixed-releases.json" \
+        CURL_FILES="$files" -- --dry-run) || status=$?
+    [[ $status -eq 0 && $output == 'Would install go1.26.10 from '* ]] ||
+        fail "install-go.sh --dry-run, an unordered list on one line" "exit status $status: $output"
+    status=0
+    output=$(run_helper "$home" "$stubs/curl:$stubs/mac" install-go.sh CURL_SOURCE="$files/mixed-releases.json" \
+        CURL_FILES="$files" -- --latest --dry-run) || status=$?
+    [[ $status -eq 0 && $output == 'Would install go1.27.3 from '* && ! -e $home/.local ]] ||
+        fail "install-go.sh --latest --dry-run, an unordered list on one line" "exit status $status: $output"
+    pass "install-go.sh --dry-run changes nothing, and picks stable releases by number from any order or layout"
 }
 
 # The install helpers run against stubs, so nothing is downloaded or installed.
