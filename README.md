@@ -1,8 +1,9 @@
 # dotfiles-macos
 
-zsh dotfiles for macOS, managed by the separate `homeskillet` CLI. This
+zsh dotfiles for macOS, managed by the separate
+[homeskillet](https://github.com/nicholashoule/homeskillet) CLI. This
 repository holds the configuration, its setup steps, and shell checks; the
-manager's Go source, tests, and binaries live in the `homeskillet` repository.
+manager's Go source, tests, and releases live in the homeskillet repository.
 
 ## What's Included
 
@@ -24,17 +25,42 @@ manager's Go source, tests, and binaries live in the `homeskillet` repository.
 
 ## Install
 
-Install `homeskillet` by running `make install` in a checkout of its repository.
-It keeps each version under `~/.local/share/homeskillet/versions/` and links
-`~/.local/bin/homeskillet` to the active one. macOS does not put `~/.local/bin`
-on PATH by default, but this repository's `.zshrc` does; until it is linked,
-run `~/.local/bin/homeskillet`. Go is needed only to build the manager, not to
-use this configuration.
+Install [homeskillet](https://github.com/nicholashoule/homeskillet) v0.3.0 or
+later, which the commands below need. Every release publishes a static binary
+per platform and a `SHA256SUMS` file on its
+[Releases](https://github.com/nicholashoule/homeskillet/releases) page.
+Download the macOS binary for your machine (`homeskillet-darwin-amd64` on
+Intel), check it, and let it install itself:
 
 ```sh
-homeskillet version            # version and build details
-git pull && make install       # update, run in the homeskillet checkout
-homeskillet self use previous  # roll back to the previous version
+gh release download --repo nicholashoule/homeskillet --pattern homeskillet-darwin-arm64 --pattern SHA256SUMS
+grep ' homeskillet-darwin-arm64$' SHA256SUMS | shasum -a 256 --check
+chmod +x homeskillet-darwin-arm64
+./homeskillet-darwin-arm64 self install
+rm homeskillet-darwin-arm64 SHA256SUMS
+```
+
+Without the GitHub CLI, download the same two files from the Releases page.
+`gh attestation verify homeskillet-darwin-arm64 --repo nicholashoule/homeskillet`,
+run before `self install`, also confirms that the release workflow built the
+binary from its tag. With Go installed, `make install` in a checkout of the
+homeskillet repository builds and installs it instead; Go is needed only to
+build the manager, not to use this configuration.
+
+`self install` keeps each version under `~/.local/share/homeskillet/versions/`
+and links `~/.local/bin/homeskillet` to the active one. macOS does not put
+`~/.local/bin` on PATH by default, but this repository's `.zshrc` does; until it
+is linked, run `~/.local/bin/homeskillet`. From then on, homeskillet updates
+itself, downloading only from its own GitHub releases and checking each
+download against the release's `SHA256SUMS`, and keeps the version you had so
+going back is one command:
+
+```sh
+homeskillet version           # version and build details
+homeskillet update            # install the newest release, if it is not installed
+homeskillet update --dry-run  # download and check it, but change nothing
+homeskillet self releases     # the published releases, and which are installed
+homeskillet use previous      # roll back; update's closing note names the version
 ```
 
 Keep this clone in a permanent location, because installed symlinks point into
@@ -88,7 +114,8 @@ To update, run `git pull` in this clone, then `homeskillet link --repo .` to
 link any new files. Changes to files that are already linked take effect at
 once, in new shells; there is nothing to reinstall. Approve the `brew-bundle`
 setup step, or run `brew-bundle.sh`, to install and upgrade what `~/.Brewfile`
-lists. Update homeskillet itself as shown under [Install](#install).
+lists. `homeskillet update` updates homeskillet itself (see
+[Install](#install)).
 
 To uninstall, unlink, then restore anything you backed up:
 
@@ -551,8 +578,9 @@ clone, so commit them deliberately.
 
 ## Requirements
 
-macOS with its zsh and system Bash 3.2, which runs the helpers and the checks.
-Tools (Homebrew, Go, .NET, the cloud and infrastructure CLIs, uv, Oh My Posh,
+macOS with its zsh and system Bash 3.2, which runs the helpers and the checks,
+and homeskillet v0.3.0 or later, which added `homeskillet update`. Tools
+(Homebrew, Go, .NET, the cloud and infrastructure CLIs, uv, Oh My Posh,
 tmux, vim, VS Code) and terminal applications are optional and installed
 separately or through the setup steps; anything missing is skipped.
 
