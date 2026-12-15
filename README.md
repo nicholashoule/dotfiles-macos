@@ -309,8 +309,10 @@ only registry settings, add an exception like `!home/.npmrc` to `.gitignore`;
 its contents are still scanned. For a reviewed false positive, add a
 `secret-scan: allow` comment on that line. Run `bash scripts/check-secrets.sh
 --all` to check every tracked file by hand. On GitHub, also turn on secret
-scanning and push protection under Settings, Code security, so pushes with
-known token formats are rejected on the server.
+scanning and push protection, under Secret Protection in the repository's
+Settings, Advanced Security, so pushes with known token formats are rejected on
+the server. GitHub offers them on a personal account's public repositories, not
+its private ones.
 
 ## Shell Snippets
 
