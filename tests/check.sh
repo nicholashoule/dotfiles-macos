@@ -1670,6 +1670,23 @@ check_prompt_themes() {
     done
 }
 
+# check_private_files requires .gitignore to keep each machine's own files, which
+# can hold names, emails, and keys, out of a commit when one is copied under home/.
+check_private_files() {
+    local repo path
+    if ! command -v git >/dev/null; then
+        skip "private files" "git is not installed"
+        return
+    fi
+    repo=$(new_home)
+    git init -q "$repo"
+    cp "$REPO/.gitignore" "$repo/.gitignore"
+    for path in home/.zshrc.d/local.zsh home/.gitconfig; do
+        git -C "$repo" check-ignore -q "$path" || fail "private files" ".gitignore does not ignore $path"
+    done
+    pass ".gitignore keeps each machine's own files out of commits"
+}
+
 # .vimrc and tmux.conf load without errors, when vim and tmux are installed, and
 # .vimrc sets its ruler (colorcolumn) to column 120.
 check_editor_configs() {
@@ -1851,6 +1868,7 @@ main() {
     check_install_helpers
     check_init_gitconfig
     check_init_local
+    check_private_files
     check_editor_configs
     check_tmux_status
     check_prompt_selection

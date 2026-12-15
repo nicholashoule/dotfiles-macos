@@ -64,6 +64,9 @@
 # Machine-specific files belong only in the home directory: a copy under home/
 # would be linked to every machine and could be committed.
 home/.zshrc.d/local.zsh
+# ~/.gitconfig holds your name, email, and signing key; shared Git settings are in
+# home/.config/git/config.
+home/.gitconfig
 
 # Editors, macOS, and agent local state
 /.vscode/
