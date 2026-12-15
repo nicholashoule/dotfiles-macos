@@ -597,11 +597,11 @@ ZSH
 check_aliases() {
     local home
     home=$(new_home)
-    expect "aliases.zsh defines aliases only" "githash='git rev-parse --short=8 HEAD'|0" \
+    expect "aliases.zsh defines aliases only" "gitcm='git commit' githash='git rev-parse --short=8 HEAD' gs='git status'|0" \
         "$home" -- "$REPO/home/.zshrc.d/aliases.zsh" <<'ZSH'
 before=${#functions}
 source <(print -r -- "${$(<$1)/'[[ -o interactive ]] || return 0'/}")
-print -rn -- "$(alias githash)|$(( ${#functions} - before ))"
+print -rn -- "$(alias gitcm) $(alias githash) $(alias gs)|$(( ${#functions} - before ))"
 ZSH
 }
 

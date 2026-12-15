@@ -333,7 +333,7 @@ prompt load only in interactive shells.
 
 | Snippet | Always applied | Interactive shells |
 | --- | --- | --- |
-| [aliases.zsh](home/.zshrc.d/aliases.zsh) | — | aliases: `l`, `la`, `ll`, `hist`, `sudo`, `githash`, `tmuxa`, `tree`, `vi` for vim, directory shortcuts (`..` to `.....`, `cd1` to `cd9`, `cdl`, `cdt`), GNU names such as `md5sum` when missing, and macOS ones such as `update`, `flush`, and `afk` |
+| [aliases.zsh](home/.zshrc.d/aliases.zsh) | — | aliases: `l`, `la`, `ll`, `hist`, `sudo`, `gs` (`git status`), `gitcm` (`git commit`), `githash`, `tmuxa`, `tree`, `vi` for vim, directory shortcuts (`..` to `.....`, `cd1` to `cd9`, `cdl`, `cdt`), GNU names such as `md5sum` when missing, and macOS ones such as `update`, `flush`, and `afk` |
 | [aws.zsh](home/.zshrc.d/aws.zsh) | `AWS_REGION` and `AWS_DEFAULT_REGION` default to `us-west-2` (Oregon) | `aws` completion |
 | [dotnet.zsh](home/.zshrc.d/dotnet.zsh) | .NET telemetry and first-run banner off; `~/.dotnet` and its global tools added to PATH when present | `dotnet` completion |
 | [functions.zsh](home/.zshrc.d/functions.zsh) | — | shell: `hgrep`, `paths`, `timer`; network: `allips`, `localip`, `publicip`, `sshfingerprint`; text: `urlencode`; terminal: `colors`, `truecolor` |

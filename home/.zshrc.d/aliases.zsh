@@ -56,7 +56,9 @@ fi
 
 # Tools
 # Git, tmux, and other tools
+alias gitcm='git commit'                     # commit
 alias githash='git rev-parse --short=8 HEAD' # short hash of the current commit
+alias gs='git status'                        # status; `command gs` runs Ghostscript
 alias tmuxa='tmux attach -d -t'              # tmuxa SESSION: attach, detaching other clients
 alias tree='tree -C'                         # color output, even when piped
 
