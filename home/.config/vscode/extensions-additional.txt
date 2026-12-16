@@ -1,0 +1,32 @@
+# Additional VS Code extensions, one ID per line, for other languages and tools, in the form extensions.txt describes.
+# The vscode-additional setup step installs them, or install-vscode given this file.
+# cspell:disable
+
+# C and C++
+ms-vscode.cmake-tools
+ms-vscode.cpp-devtools
+ms-vscode.cpptools
+ms-vscode.cpptools-extension-pack
+ms-vscode.cpptools-themes
+ms-vscode.makefile-tools
+
+# Rust
+rust-lang.rust-analyzer
+
+# .NET
+ms-dotnettools.csharp
+ms-dotnettools.vscode-dotnet-runtime
+
+# PowerShell
+ms-vscode.powershell
+
+# Containers and Kubernetes
+ms-azuretools.vscode-containers
+ms-vscode-remote.remote-containers
+ms-kubernetes-tools.vscode-kubernetes-tools
+
+# Infrastructure and CI
+opentofu.vscode-opentofu
+gruntwork.terragrunt-ls
+github.vscode-github-actions
+redhat.vscode-yaml

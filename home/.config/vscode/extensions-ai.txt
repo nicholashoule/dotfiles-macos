@@ -1,0 +1,8 @@
+# VS Code extensions for AI assistants, one ID per line, in the form extensions.txt describes. The vscode-ai setup step
+# installs them, or install-vscode given this file. Copilot Chat comes with recent versions of VS Code and is installed
+# only where it is missing.
+# cspell:disable
+
+# Assistants
+anthropic.claude-code
+github.copilot-chat

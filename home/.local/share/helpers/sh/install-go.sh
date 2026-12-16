@@ -4,24 +4,18 @@
 #
 # Usage: install-go.sh [--latest | VERSION] [--dry-run]
 #
-# By default, installs the newest patch of the release one behind the latest:
-# the older of the two releases Go supports (go1.26.10 while go1.27 is current).
-# --latest installs the newest release, and VERSION (1.26.10 or go1.26.10)
-# picks any release. Only stable releases count, ordered by version number
-# whatever order the list is in, so release candidates and betas are skipped.
-# The archive's SHA-256 comes from go.dev's release list and must match before
-# anything is unpacked. The toolchain goes in ~/.local/share/go (or
-# GO_INSTALL_DIR), replacing an older one only after the new one runs, and go
-# and gofmt are linked into ~/.local/bin, which leads PATH, so this toolchain
-# wins over Homebrew's or the .pkg installer's. Running it again moves to a newer
-# patch once there is one; a toolchain already at that version, or at a newer
-# one unless VERSION names another, is left alone, a directory there that is
-# not a Go toolchain is never replaced, and a go or gofmt in ~/.local/bin that
-# is not one of these links is left alone with a warning. Versions are read
-# with GOTOOLCHAIN=local, so a go.mod where this runs cannot make go switch to,
-# and download, another toolchain. golang.zsh turns Go's telemetry off.
-# GO_RELEASE_LIST names a local copy of the release list to read instead of
-# go.dev's. --dry-run reports what it would install and changes nothing.
+# By default, installs the newest patch of the release one behind the latest: the older of the two releases Go supports
+# (go1.26.10 while go1.27 is current). --latest installs the newest release, and VERSION (1.26.10 or go1.26.10) picks
+# any release. Only stable releases count, ordered by version number whatever order the list is in, so release
+# candidates and betas are skipped. The archive's SHA-256 comes from go.dev's release list and must match before
+# anything is unpacked. The toolchain goes in ~/.local/share/go (or GO_INSTALL_DIR), replacing an older one only after
+# the new one runs, and go and gofmt are linked into ~/.local/bin, which leads PATH, so this toolchain wins over
+# Homebrew's or the .pkg installer's. Running it again moves to a newer patch once there is one; a toolchain already at
+# that version, or at a newer one unless VERSION names another, is left alone, a directory there that is not a Go
+# toolchain is never replaced, and a go or gofmt in ~/.local/bin that is not one of these links is left alone with a
+# warning. Versions are read with GOTOOLCHAIN=local, so a go.mod where this runs cannot make go switch to, and download,
+# another toolchain. golang.zsh turns Go's telemetry off. GO_RELEASE_LIST names a local copy of the release list to read
+# instead of go.dev's. --dry-run reports what it would install and changes nothing.
 # Exit status: 0 on success, 1 on failure, 2 for usage errors.
 # Runs on the macOS system Bash 3.2.
 # https://go.dev/doc/install
@@ -45,6 +39,13 @@ usage() {
     printf 'Usage: install-go.sh [--latest | VERSION] [--dry-run]\n'
     printf 'Installs Go into %s, linked from %s: the newest patch of\n' "$INSTALL_DIR" "$BIN_DIR"
     printf 'the release one behind the latest, the latest with --latest, or VERSION (such as 1.26.10).\n'
+}
+
+# usage_error MESSAGE prints MESSAGE and the usage, and exits with status 2.
+usage_error() {
+    printf 'install-go.sh: %s\n' "$1" >&2
+    usage >&2
+    exit 2
 }
 
 # cleanup removes the temporary directory, and an old toolchain moved into it.
@@ -80,10 +81,9 @@ sha256() {
     printf '%s\n' "${sum%% *}"
 }
 
-# pick_version LIST LATEST prints the newest patch of the release one behind
-# the latest in go.dev's JSON LIST, or of the latest when LATEST is true, and
-# fails when LIST names too few releases. Only stable versions such as go1.27.3
-# count, and releases are ordered by number, not by their place in the list.
+# pick_version LIST LATEST prints the newest patch of the release one behind the latest in go.dev's JSON LIST, or of the
+# latest when LATEST is true, and fails when LIST names too few releases. Only stable versions such as go1.27.3 count,
+# and releases are ordered by number, not by their place in the list.
 pick_version() {
     local wanted=1
     if [[ $2 == true ]]; then wanted=0; fi
@@ -119,9 +119,8 @@ pick_version() {
         }'
 }
 
-# release_sum LIST FILE prints the SHA-256 that LIST gives FILE, or fails. Each
-# file's entry ends at its closing brace, so the list reads the same whether it
-# puts each field on its own line or not.
+# release_sum LIST FILE prints the SHA-256 that LIST gives FILE, or fails. Each file's entry ends at its closing brace,
+# so the list reads the same whether it puts each field on its own line or not.
 release_sum() {
     awk -v file="$2" '
         BEGIN { RS = "}" }
@@ -148,9 +147,8 @@ is_toolchain() {
     [[ -f $1/VERSION && -x $1/bin/go ]]
 }
 
-# go_version DIR prints the version the toolchain in DIR reports. GOTOOLCHAIN
-# is local, so a go.mod in the current directory cannot make go switch to, and
-# download, another toolchain.
+# go_version DIR prints the version the toolchain in DIR reports. GOTOOLCHAIN is local, so a go.mod in the current
+# directory cannot make go switch to, and download, another toolchain.
 go_version() {
     GOTOOLCHAIN=local "$1/bin/go" env GOVERSION 2>/dev/null
 }
@@ -167,8 +165,8 @@ is_newer() {
     }'
 }
 
-# link_tools links go and gofmt from BIN_DIR into INSTALL_DIR, replacing only
-# links that already point into it or nowhere.
+# link_tools links go and gofmt from BIN_DIR into INSTALL_DIR, replacing only links that already point into it or
+# nowhere.
 link_tools() {
     local tool link target
     mkdir -p -- "$BIN_DIR"
@@ -188,8 +186,8 @@ link_tools() {
     done
 }
 
-# main picks the version, downloads and checks the archive, unpacks it beside
-# the install directory, swaps it in once it runs, and links the tools.
+# main picks the version, downloads and checks the archive, unpacks it beside the install directory, swaps it in once it
+# runs, and links the tools.
 main() {
     local version='' latest=false dry_run=false named=false cpu list file expected tool installed=''
     local -a missing=()
@@ -202,11 +200,8 @@ main() {
             --latest) latest=true ;;
             --dry-run) dry_run=true ;;
             *)
-                if [[ $named == true || ! $1 =~ $VERSION_RE ]]; then
-                    printf 'install-go.sh: %s is not --latest or a version such as 1.26.10\n' "$1" >&2
-                    usage >&2
-                    return 2
-                fi
+                [[ $named == false && $1 =~ $VERSION_RE ]] ||
+                    usage_error "$1 is not --latest or a version such as 1.26.10"
                 version=go${1#go}
                 named=true
                 ;;
@@ -214,9 +209,7 @@ main() {
         shift
     done
     if [[ $latest == true && $named == true ]]; then
-        printf 'install-go.sh: give --latest or a version, not both\n' >&2
-        usage >&2
-        return 2
+        usage_error "give --latest or a version, not both"
     fi
     for tool in awk curl grep tar uname; do
         command -v "$tool" >/dev/null || missing+=("$tool")
@@ -229,8 +222,8 @@ main() {
     fi
 
     trap cleanup EXIT
-    # Beside the install directory, so the final swap is a rename; a dry run
-    # works in the temporary directory instead, and changes nothing here.
+    # Beside the install directory, so the final swap is a rename; a dry run works in the temporary directory instead,
+    # and changes nothing here.
     if [[ $dry_run == true ]]; then
         TMP_DIR=$(mktemp -d "${TMPDIR:-/tmp}/install-go.XXXXXX")
     else

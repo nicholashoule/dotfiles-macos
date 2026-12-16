@@ -1,0 +1,25 @@
+# Standard VS Code extensions, one ID per line, which install-vscode installs when missing; VS Code itself never reads
+# this file. Text after # is ignored. AI assistants go in extensions-ai.txt, other languages and tools in
+# extensions-additional.txt, and browser tools in extensions-devtools.txt, so this list stays short.
+# Edit the list to match yours: `code --list-extensions` prints what is installed.
+# https://code.visualstudio.com/docs/configure/extensions/extension-marketplace
+# cspell:disable
+
+# Appearance
+vscode-icons-team.vscode-icons
+github.github-vscode-theme
+
+# Editing and formatting
+editorconfig.editorconfig
+esbenp.prettier-vscode
+jgclark.vscode-todo-highlight
+streetsidesoftware.code-spell-checker
+
+# Python
+ms-python.python
+ms-python.vscode-pylance
+ms-python.debugpy
+charliermarsh.ruff
+
+# Go
+golang.go

@@ -4,12 +4,11 @@
 #
 # Usage: install-oh-my-posh.sh
 #
-# Installs the jandedobbeleer/oh-my-posh/oh-my-posh formula, as the Oh My Posh
-# documentation recommends for macOS; Homebrew keeps it when it is already
-# installed. Then it turns on config auto-reload once; the setting persists, so
-# shell startup does not repeat it. brew is found in /opt/homebrew or
-# /usr/local even before a new shell puts it on PATH, so this can run right
-# after install-homebrew.sh. Nothing here edits shell startup files.
+# Installs the jandedobbeleer/oh-my-posh/oh-my-posh formula, as the Oh My Posh documentation recommends for macOS;
+# Homebrew keeps it when it is already installed. Then it turns on config auto-reload once; the setting persists, so
+# shell startup does not repeat it. brew is found in /opt/homebrew or /usr/local even before a new shell puts it on
+# PATH, so this can run right after install-homebrew.sh. Nothing here edits shell startup files.
+# Exit status: 0 on success, 1 on failure, 2 for usage errors.
 # Runs on the macOS system Bash 3.2.
 # https://ohmyposh.dev/docs/installation/macos
 set -euo pipefail
@@ -24,8 +23,21 @@ die() {
     exit 1
 }
 
-# find_brew prints the path of an installed brew, on PATH or in a default
-# prefix that a new shell has not put on PATH yet, and fails if there is none.
+# usage prints how to run the helper.
+usage() {
+    printf 'Usage: install-oh-my-posh.sh\n'
+    printf 'Installs Oh My Posh with Homebrew and turns on config auto-reload.\n'
+}
+
+# usage_error MESSAGE prints MESSAGE and the usage, and exits with status 2.
+usage_error() {
+    printf 'install-oh-my-posh.sh: %s\n' "$1" >&2
+    usage >&2
+    exit 2
+}
+
+# find_brew prints the path of an installed brew, on PATH or in a default prefix that a new shell has not put on PATH
+# yet, and fails if there is none.
 find_brew() {
     local brew
     if brew=$(command -v brew); then
@@ -41,16 +53,14 @@ find_brew() {
     return 1
 }
 
-# main installs the formula with brew and enables auto-reload with the
-# oh-my-posh it installed.
+# main installs the formula with brew and enables auto-reload with the oh-my-posh it installed.
 main() {
     local brew prefix
     if [[ ${1-} == -h || ${1-} == --help ]]; then
-        printf 'Usage: install-oh-my-posh.sh\n'
-        printf 'Installs Oh My Posh with Homebrew and turns on config auto-reload.\n'
+        usage
         return 0
     fi
-    [[ $# -eq 0 ]] || die "unexpected arguments: $*"
+    [[ $# -eq 0 ]] || usage_error "unexpected argument $1"
     brew=$(find_brew) || die "Homebrew is not installed; run install-homebrew.sh first"
 
     "$brew" install "$FORMULA"

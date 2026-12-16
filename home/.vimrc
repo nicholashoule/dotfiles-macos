@@ -4,15 +4,16 @@
 
 " GENERAL {{{
 set encoding=utf-8
-" A vimrc stops Vim from loading defaults.vim, so load it first, as `:help
-" defaults.vim` recommends: incsearch, display=truncate, no octal for CTRL-A,
-" syntax and filetype detection, and reopening files at the last position
-" (except commit messages and diffs). The settings below build on it.
+" A vimrc stops Vim from loading defaults.vim, so load it first, as `:help defaults.vim` recommends: incsearch,
+" display=truncate, no octal for CTRL-A, syntax and filetype detection, and reopening files at the last position (except
+" commit messages and diffs). The settings below build on it.
 unlet! skip_defaults_vim
 if filereadable(expand('$VIMRUNTIME/defaults.vim'))
   source $VIMRUNTIME/defaults.vim
 endif
-" Follow a project's .editorconfig (Vim 9.0.1799 and later bundle the plugin).
+" Follow a project's .editorconfig (Vim 9.0.1799 and later bundle the plugin). Its max_line_length wraps comments as
+" you type them, as each file type's rules say, and never code, which the plugin would wrap too without this setting.
+let g:EditorConfig_preserve_formatoptions = 1
 silent! packadd! editorconfig
 " }}}
 
@@ -55,9 +56,8 @@ function! s:Preserve(command) abort
   call winrestview(l:view)
 endfunction
 
-" Highlight trailing whitespace (except just before the cursor while typing) and
-" non-ASCII characters, once per window. `:match` would cover only the window
-" that was current at startup, and syntax matches vanish when syntax reloads.
+" Highlight trailing whitespace (except just before the cursor while typing) and non-ASCII characters, once per window.
+" `:match` would cover only the window that was current at startup, and syntax matches vanish when syntax reloads.
 function! s:Highlights() abort
   if !exists('w:dotfiles_matches')
     let w:dotfiles_matches = [
@@ -76,9 +76,8 @@ endfunction
 " AUTOCOMMANDS {{{
 augroup dotfiles
   autocmd!
-  " Strip trailing whitespace on save, keeping the cursor and last search; not in
-  " binary files, Markdown (two trailing spaces are a line break), or diffs
-  " (blank context lines)
+  " Strip trailing whitespace on save, keeping the cursor and last search; not in binary files, Markdown (two trailing
+  " spaces are a line break), or diffs (blank context lines)
   autocmd BufWritePre * if !&binary && index(['markdown', 'diff'], &filetype) < 0
         \ | call s:Preserve('%s/\s\+$//e') | endif
   autocmd VimEnter,WinNew,BufWinEnter * call s:Highlights()
@@ -95,9 +94,8 @@ if has('mouse')
   set mouse=a
 endif
 set cursorline
-" A ruler at column 120, the line length to stay within (red in Vim's default
-" colors, the ColorColumn group). A project's .editorconfig max_line_length adds
-" its own ruler just past that limit.
+" A ruler at column 120, the line length to stay within (red in Vim's default colors, the ColorColumn group). A
+" project's .editorconfig max_line_length adds its own ruler just past that limit.
 if exists('+colorcolumn')
   set colorcolumn=120
 endif
@@ -107,9 +105,8 @@ set backspace=indent,eol,start
 " }}}
 
 " INDENTATION {{{
-" Two-space indents with spaces. tabstop stays at 8, so files that use real tabs
-" (Makefiles, Git config) display as their authors intended; filetype indent
-" rules do the language-specific work (smartindent would push # comments to
+" Two-space indents with spaces. tabstop stays at 8, so files that use real tabs (Makefiles, Git config) display as
+" their authors intended; filetype indent rules do the language-specific work (smartindent would push # comments to
 " column 0). A project's .editorconfig overrides these per file.
 set autoindent
 set expandtab
@@ -140,8 +137,8 @@ nnoremap <silent> _$ :call <SID>Preserve('%s/\s\+$//e')<CR>
 nnoremap <Leader>q" ciw""<Esc>P
 nnoremap <Leader>q' ciw''<Esc>P
 nnoremap <Leader>qd daW"=substitute(@@,"'\\\|\"","","g")<CR>P
-" Next and previous buffer. Terminals send CTRL-I as Tab, so this also replaces
-" CTRL-I (jump forward); CTRL-O still jumps back.
+" Next and previous buffer. Terminals send CTRL-I as Tab, so this also replaces CTRL-I (jump forward); CTRL-O still
+" jumps back.
 nnoremap <silent> <Tab> :bnext<CR>
 nnoremap <silent> <S-Tab> :bprevious<CR>
 " Toggle line numbers and paste mode
@@ -170,7 +167,7 @@ set nobackup
 set nowritebackup
 " Persistent undo in a private directory (undo files hold file contents)
 if has('persistent_undo')
-  let s:undodir = expand('~/.vim/undo')
+  let s:undodir = expand('$HOME/.vim/undo')
   if !isdirectory(s:undodir)
     call mkdir(s:undodir, 'p', 0700)
   endif

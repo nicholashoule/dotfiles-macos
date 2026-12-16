@@ -1,0 +1,10 @@
+# VS Code extensions for browser developer tools, one ID per line, in the form extensions.txt describes. The
+# vscode-devtools setup step installs them, or install-vscode given this file. Chrome needs none: VS Code debugs Chrome
+# and Edge itself.
+# cspell:disable
+
+# Firefox
+firefox-devtools.vscode-firefox-debug
+
+# Edge
+ms-edgedevtools.vscode-edge-devtools

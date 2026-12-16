@@ -1,0 +1,20 @@
+# VS Code extensions that the lists beside this one replace, one ID per line. The vscode-replaced setup step uninstalls
+# them, as install-vscode does given this file with --remove (-Remove on Windows). Extensions in no list are left alone.
+# cspell:disable
+
+# Replaced by Ruff, charliermarsh.ruff
+ms-python.autopep8
+ms-python.black-formatter
+ms-python.flake8
+ms-python.isort
+ms-python.pylint
+eeyore.yapf
+
+# Replaced by Container Tools, ms-azuretools.vscode-containers
+ms-azuretools.vscode-docker
+
+# Replaced by TODO Highlight v2, jgclark.vscode-todo-highlight
+wayou.vscode-todo-highlight
+
+# Built into VS Code
+msjsdiag.debugger-for-chrome
