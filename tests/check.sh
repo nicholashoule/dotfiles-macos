@@ -1683,9 +1683,9 @@ check_editor_configs() {
 }
 
 # tmux.conf sets the terminal title to start with "tmux", and turns a window's tab red while any of its panes runs a
-# privilege tool in the foreground, leaving other tabs as tmux draws them. Copies of sleep named sudo and su stand in
-# for the tools: sudo in a window's only pane, su in a split pane that is not the active one. Runs when tmux is
-# installed.
+# privilege tool in the foreground, leaving other tabs as tmux draws them. Copies of bash named sudo and su stand in
+# for the tools: sudo in a window's only pane, su in a split pane that is not the active one. A copy of sleep would not
+# do: Ubuntu 26.04's coreutils are one program that acts on the name it runs as. Runs when tmux is installed.
 check_tmux_status() {
     local dir socket tool attempt tabs plain sudo_tab su_tab titles title
     if ! command -v tmux >/dev/null; then
@@ -1695,15 +1695,15 @@ check_tmux_status() {
     dir="$TEST_ROOT/tmux-tools"
     mkdir -p "$dir"
     for tool in sudo su; do
-        cp "$(command -v sleep)" "$dir/$tool"
+        cp "$(command -v bash)" "$dir/$tool"
     done
     # A named server (-L) keeps the test apart from real sessions.
     socket="dotfiles-check-tabs-$$"
     tmux -L "$socket" -f "$REPO/home/.config/tmux/tmux.conf" \
         new-session -d -s check -x 160 -y 40 "sleep 30" \; \
-        new-window -d -t check:2 "$dir/sudo 30" \; \
+        new-window -d -t check:2 "$dir/sudo -c 'read -r -t 30'" \; \
         new-window -d -t check:3 "sleep 30" \; \
-        split-window -d -t check:3 "$dir/su 30" ||
+        split-window -d -t check:3 "$dir/su -c 'read -r -t 30'" ||
         fail "tmux tabs" "could not start a tmux server"
     # The panes' programs start after tmux returns; wait until they run.
     for ((attempt = 0; attempt < 50; attempt++)); do

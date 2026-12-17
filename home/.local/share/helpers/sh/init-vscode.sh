@@ -28,7 +28,10 @@ readonly PASTE='workbench.action.terminal.paste'
 readonly SETTINGS=(telemetry.telemetryLevel extensions.ignoreRecommendations
     extensions.showRecommendationsOnlyOnDemand workbench.remoteIndicator.showExtensionRecommendations
     python.terminal.shellIntegration.enabled editor.rulers prettier.printWidth)
-readonly USER_DIRS=("$HOME/Library/Application Support"/{Code,'Code - Insiders',VSCodium}/User)
+# Written out, because Bash 3.2 expands braces here before it assigns, and fails.
+readonly USER_DIRS=("$HOME/Library/Application Support/Code/User"
+    "$HOME/Library/Application Support/Code - Insiders/User"
+    "$HOME/Library/Application Support/VSCodium/User")
 
 # die prints an error message and exits with status 1.
 die() {
