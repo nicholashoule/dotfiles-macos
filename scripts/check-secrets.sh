@@ -3,16 +3,15 @@
 #
 # Usage: bash scripts/check-secrets.sh [--staged | --all]
 #
-# --staged (the default, run by .githooks/pre-commit) checks what the next commit
-# would add; --all checks every tracked file, as CI does. It reports:
+# --staged (the default, run by .githooks/pre-commit) checks what the next commit would add; --all checks every tracked
+# file, as CI does. It reports:
 #   - files that .gitignore ignores but were added anyway with `git add -f`
-#   - private keys and tokens with a recognizable form (AWS, GitHub, GitLab,
-#     Slack, Google, Stripe, npm, PyPI, Anthropic)
-#   - the current home directory path and Git email, so nothing machine-specific
-#     is committed
-# Findings name the file and line but never print the match, which may be the
-# secret itself. A line containing `secret-scan: allow` is skipped: use it only
-# for a reviewed false positive. Exit status: 0 clean, 1 findings, 2 usage error.
+#   - private keys and tokens with a recognizable form (AWS, GitHub, GitLab, Slack, Google, Stripe, npm, PyPI,
+#     Anthropic)
+#   - the current home directory path and Git email, so nothing machine-specific is committed
+# Findings name the file and line but never print the match, which may be the secret itself. A line containing
+# `secret-scan: allow` is skipped: use it only for a reviewed false positive. Exit status: 0 clean, 1 findings, 2 usage
+# error.
 # Runs on the macOS system Bash 3.2.
 set -euo pipefail
 # CDPATH can redirect cd to another directory and make it print the path.
@@ -70,8 +69,7 @@ cleanup() {
     fi
 }
 
-# report prints one finding as PATH:LINE: REASON, or PATH: REASON for a whole
-# file, without the matched text.
+# report prints one finding as PATH:LINE: REASON, or PATH: REASON for a whole file, without the matched text.
 report() {
     if [[ -n $2 ]]; then
         printf '%s:%s: %s\n' "$1" "$2" "$3" >&2
@@ -81,8 +79,8 @@ report() {
     FINDINGS=$((FINDINGS + 1))
 }
 
-# check_ignored reports files that .gitignore ignores but are staged or tracked
-# anyway. A path matched by a negated (!) pattern is an explicit exception.
+# check_ignored reports files that .gitignore ignores but are staged or tracked anyway. A path matched by a negated (!)
+# pattern is an explicit exception.
 check_ignored() {
     local results="$TMP_DIR/ignored" status=0 source line pattern path
     printf '%s\0' "$@" | git check-ignore --no-index --verbose -z --stdin >"$results" || status=$?
@@ -95,9 +93,8 @@ check_ignored() {
     done <"$results"
 }
 
-# scan REASON MODE PATTERN PATH... reports each staged line in PATH... that
-# matches PATTERN, a regular expression (MODE -E) or fixed string (MODE -F).
-# Binary files are skipped; check_ignored covers key files by name.
+# scan REASON MODE PATTERN PATH... reports each staged line in PATH... that matches PATTERN, a regular expression (MODE
+# -E) or fixed string (MODE -F). Binary files are skipped; check_ignored covers key files by name.
 scan() {
     local reason=$1 mode=$2 pattern=$3 results="$TMP_DIR/matches" status=0 path line content
     shift 3

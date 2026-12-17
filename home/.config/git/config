@@ -1,16 +1,14 @@
 # Git defaults shared across machines, installed as ~/.config/git/config.
 # https://git-scm.com/docs/git-config
 #
-# Git reads this file, then ~/.gitconfig, so ~/.gitconfig wins and needs no
-# include of this file. Keep your name, email, signing key, and credential
-# helpers there, outside this repository:
+# Git reads this file, then ~/.gitconfig, so ~/.gitconfig wins and needs no include of this file. Keep your name, email,
+# signing key, and credential helpers there, outside this repository:
 #   git config --global user.name 'Your Name'
 #   git config --global user.email you@example.com
 # On macOS, the Keychain helper keeps HTTPS credentials out of plain files:
 #   git config --global credential.helper osxkeychain
-# `git config --global` writes to ~/.gitconfig only when that file exists, so the
-# gitconfig setup step creates a starter one (init-gitconfig.sh). Without it, Git
-# writes to this file, and the change lands in the repository through the link.
+# `git config --global` writes to ~/.gitconfig only when that file exists, so the gitconfig setup step creates a starter
+# one (init-gitconfig.sh). Without it, Git writes to this file, and the change lands in the repository through the link.
 # Requires Git 2.37 or later (push.autoSetupRemote, merge.conflictStyle zdiff3).
 
 [init]

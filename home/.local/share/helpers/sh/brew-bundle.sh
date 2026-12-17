@@ -4,12 +4,11 @@
 #
 # Usage: brew-bundle.sh [BREW BUNDLE OPTION...]
 #
-# Runs `brew bundle --file ~/.Brewfile`, which installs what is missing and, by
-# default, upgrades what is outdated; options pass through, for example
-# `--no-upgrade` or `--verbose`. brew is found in /opt/homebrew or /usr/local
-# even before a new shell puts it on PATH, so this can run right after
-# install-homebrew.sh. ~/.Brewfile is linked from home/.Brewfile, so run
-# `homeskillet link` first.
+# Runs `brew bundle --file ~/.Brewfile`, which installs what is missing and, by default, upgrades what is outdated;
+# options pass through, for example `--no-upgrade` or `--verbose`. brew is found in /opt/homebrew or /usr/local even
+# before a new shell puts it on PATH, so this can run right after install-homebrew.sh. ~/.Brewfile is linked from
+# home/.Brewfile, so run `homeskillet link` first.
+# Exit status: brew bundle's, or 1 when the Brewfile or Homebrew is missing.
 # Runs on the macOS system Bash 3.2.
 # https://docs.brew.sh/Brew-Bundle-and-Brewfile
 set -euo pipefail
@@ -24,8 +23,14 @@ die() {
     exit 1
 }
 
-# find_brew prints the path of an installed brew, on PATH or in a default
-# prefix that a new shell has not put on PATH yet, and fails if there is none.
+# usage prints how to run the helper.
+usage() {
+    printf 'Usage: brew-bundle.sh [BREW BUNDLE OPTION...]\n'
+    printf 'Installs and upgrades everything %s lists, with Homebrew Bundle.\n' "$BREWFILE"
+}
+
+# find_brew prints the path of an installed brew, on PATH or in a default prefix that a new shell has not put on PATH
+# yet, and fails if there is none.
 find_brew() {
     local brew
     if brew=$(command -v brew); then
@@ -45,8 +50,7 @@ find_brew() {
 main() {
     local brew
     if [[ ${1-} == -h || ${1-} == --help ]]; then
-        printf 'Usage: brew-bundle.sh [BREW BUNDLE OPTION...]\n'
-        printf 'Installs and upgrades everything %s lists, with Homebrew Bundle.\n' "$BREWFILE"
+        usage
         return 0
     fi
     [[ -f $BREWFILE ]] || die "$BREWFILE is missing; link this repository with homeskillet first"

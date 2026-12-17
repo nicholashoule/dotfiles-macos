@@ -1,5 +1,5 @@
-# Secret patterns match at any depth, including under home/. Repository-local
-# entries start with / so they never hide a managed dotfile such as home/.claude/.
+# Secret patterns match at any depth, including under home/. Repository-local entries start with / so they never hide a
+# managed dotfile such as home/.claude/.
 
 # Local manager builds; the manager's source lives in its own repository
 /bin/
@@ -13,15 +13,14 @@
 *.pem
 *.pfx
 
-# Credentials, by name: AWS, Cargo, gcloud, RubyGems, and Terraform all store
-# secrets in a file named credentials or credentials.<ext>.
+# Credentials, by name: AWS, Cargo, gcloud, RubyGems, and Terraform all store secrets in a file named credentials or
+# credentials.<ext>.
 **/client_secret*.json
 **/credentials
 **/credentials.*
 
-# Credentials under other names: tokens, passwords, and private keys that tools
-# write into the home directory. In .ssh only config and public keys are allowed.
-# For a deliberate, secret-free copy of one of these files, use `git add -f`.
+# Credentials under other names: tokens, passwords, and private keys that tools write into the home directory. In .ssh
+# only config and public keys are allowed. For a deliberate, secret-free copy of one of these files, use `git add -f`.
 **/.azure/
 **/.config/gcloud/
 **/.config/gh/hosts.yml
@@ -39,8 +38,8 @@
 !**/.ssh/*.pub
 **/.vault-token
 
-# Shell and tool histories: personal data that often holds secrets. zsh also
-# keeps per-session history in .zsh_sessions and caches completion in .zcompdump.
+# Shell and tool histories: personal data that often holds secrets. zsh also keeps per-session history in .zsh_sessions
+# and caches completion in .zcompdump.
 **/.bash_history
 **/.lesshst
 **/.mysql_history
@@ -61,9 +60,11 @@
 **/Brewfile.lock.json
 **/.Brewfile.lock.json
 
-# Machine-specific files belong only in the home directory: a copy under home/
-# would be linked to every machine and could be committed.
+# Machine-specific files belong only in the home directory: a copy under home/ would be linked to every machine and
+# could be committed.
 home/.zshrc.d/local.zsh
+# ~/.gitconfig holds your name, email, and signing key; shared Git settings are in home/.config/git/config.
+home/.gitconfig
 
 # Editors, macOS, and agent local state
 /.vscode/

@@ -5,8 +5,8 @@
 #   - shellcheck on staged Bash files, when it is installed (CI always runs it)
 #   - zsh -n: syntax errors in staged zsh files, when zsh is installed
 #   - pre-commit run: the .pre-commit-config.yaml checks, when pre-commit is installed
-# zsh files never go to bash -n or ShellCheck, which has no zsh mode.
-# Every check runs, and the commit is blocked if any of them fails.
+# zsh files never go to bash -n or ShellCheck, which has no zsh mode. Every check runs, and the commit is blocked if any
+# of them fails.
 # Enable once per clone:  git config core.hooksPath .githooks
 # Skip for one reviewed commit with `git commit --no-verify`; CI still checks it.
 # Runs on the macOS system Bash 3.2.
@@ -28,12 +28,10 @@ cleanup() {
     fi
 }
 
-# staged_shell_files prints, NUL-separated, each staged shell file as KIND then
-# PATH, where KIND is zsh or bash. zsh files are *.zsh files, zsh startup files,
-# and files whose staged first line is a zsh shebang. Bash files are the rest of
-# the *.sh and *.bash files, Bash startup files, and files whose staged first line
-# is a sh or bash shebang or a `# shellcheck shell=` directive. A zsh name or
-# shebang wins, so a zsh file never reaches bash -n or ShellCheck.
+# staged_shell_files prints, NUL-separated, each staged shell file as KIND then PATH, where KIND is zsh or bash. zsh
+# files are *.zsh files, zsh startup files, and files whose staged first line is a zsh shebang. Bash files are the
+# rest of the *.sh and *.bash files, Bash startup files, and files whose staged first line is a sh or bash shebang or
+# a `# shellcheck shell=` directive. A zsh name or shebang wins, so a zsh file never reaches bash -n or ShellCheck.
 staged_shell_files() {
     local path first
     while IFS= read -r -d '' path; do
@@ -75,8 +73,8 @@ check_bash_syntax() {
     [[ $status -eq 0 ]] || FAILED+=('bash -n')
 }
 
-# check_shellcheck runs shellcheck on the staged Bash files PATH... when it is
-# installed, from the staged copy so its messages name repository paths.
+# check_shellcheck runs shellcheck on the staged Bash files PATH... when it is installed, from the staged copy so its
+# messages name repository paths.
 check_shellcheck() {
     if ! command -v shellcheck >/dev/null; then
         printf 'pre-commit: shellcheck is not installed, so it was skipped; CI runs it\n' >&2
@@ -85,8 +83,7 @@ check_shellcheck() {
     (cd -- "$STAGED_DIR" && shellcheck -- "$@") || FAILED+=('shellcheck')
 }
 
-# check_zsh_syntax runs `zsh -n` on each staged zsh file PATH... when zsh is
-# installed.
+# check_zsh_syntax runs `zsh -n` on each staged zsh file PATH... when zsh is installed.
 check_zsh_syntax() {
     local path status=0
     if ! command -v zsh >/dev/null; then
@@ -99,12 +96,10 @@ check_zsh_syntax() {
     [[ $status -eq 0 ]] || FAILED+=('zsh -n')
 }
 
-# check_pre_commit runs the pre-commit framework's checks from
-# .pre-commit-config.yaml on the staged files when pre-commit is installed. It
-# skips that file's ShellCheck hook, which needs Docker, because check_shellcheck
-# already ran ShellCheck. It runs last: pre-commit stashes unstaged changes while
-# its checks run, and its fixers rewrite files, which blocks the commit until
-# their fixes are staged.
+# check_pre_commit runs the pre-commit framework's checks from .pre-commit-config.yaml on the staged files when
+# pre-commit is installed. It skips that file's ShellCheck hook, which needs Docker, because check_shellcheck already
+# ran ShellCheck. It runs last: pre-commit stashes unstaged changes while its checks run, and its fixers rewrite files,
+# which blocks the commit until their fixes are staged.
 check_pre_commit() {
     if ! command -v pre-commit >/dev/null; then
         printf 'pre-commit: pre-commit is not installed, so .pre-commit-config.yaml was skipped\n' >&2
@@ -113,8 +108,8 @@ check_pre_commit() {
     SKIP="shellcheck${SKIP:+,$SKIP}" pre-commit run --hook-stage pre-commit || FAILED+=('pre-commit run')
 }
 
-# main sorts the staged shell files by kind, copies their staged content aside,
-# and runs every check, failing if any of them failed.
+# main sorts the staged shell files by kind, copies their staged content aside, and runs every check, failing if any of
+# them failed.
 main() {
     local kind path failed
     local -a bash_files=() zsh_files=()
@@ -132,8 +127,8 @@ main() {
 
     check_secrets
     if [[ $((${#bash_files[@]} + ${#zsh_files[@]})) -gt 0 ]]; then
-        # checkout-index writes the staged version, which may differ from the
-        # working tree when only part of a file is staged.
+        # checkout-index writes the staged version, which may differ from the working tree when only part of a file is
+        # staged.
         printf '%s\0' ${bash_files[@]+"${bash_files[@]}"} ${zsh_files[@]+"${zsh_files[@]}"} |
             git checkout-index -z --stdin --prefix="$STAGED_DIR/"
     fi

@@ -1,0 +1,4 @@
+# Ruff's settings for Python files in no project of their own, which `uv format`, `uvx ruff`, and VS Code's Ruff extension
+# read. A project's own pyproject.toml or ruff.toml replaces this file whole.
+# https://docs.astral.sh/ruff/configuration/
+line-length = 120 # Ruff's default is 88

@@ -6,16 +6,15 @@
 export CLOUDSDK_SURVEY_DISABLE_PROMPTS=${CLOUDSDK_SURVEY_DISABLE_PROMPTS:-true}
 export CLOUDSDK_CORE_DISABLE_USAGE_REPORTING=${CLOUDSDK_CORE_DISABLE_USAGE_REPORTING:-true}
 
-# Uncomment defaults to use them on every machine, or set them in
-# ~/.zshrc.d/local.zsh for this one; values already set take precedence.
+# Uncomment defaults to use them on every machine, or set them in ~/.zshrc.d/local.zsh for this one; values already set
+# take precedence.
 # export CLOUDSDK_CORE_PROJECT=${CLOUDSDK_CORE_PROJECT:-example-project}
 # export CLOUDSDK_COMPUTE_REGION=${CLOUDSDK_COMPUTE_REGION:-us-central1}
 # export CLOUDSDK_COMPUTE_ZONE=${CLOUDSDK_COMPUTE_ZONE:-us-central1-a}
 # export GOOGLE_CLOUD_PROJECT=${GOOGLE_CLOUD_PROJECT:-example-project}  # client libraries
 
-# An archive install in ~/google-cloud-sdk is wired up here, so install.sh need
-# not edit ~/.zshrc. The Homebrew cask already links gcloud; only its completion
-# script is loaded.
+# An archive install in ~/google-cloud-sdk is wired up here, so install.sh need not edit ~/.zshrc. The Homebrew cask
+# already links gcloud; only its completion script is loaded.
 gcloud_sdk="$HOME/google-cloud-sdk"
 if [[ -d $gcloud_sdk/bin ]]; then
     (( ${path[(Ie)$gcloud_sdk/bin]} )) || path=("$gcloud_sdk/bin" $path)

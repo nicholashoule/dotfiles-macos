@@ -1,5 +1,5 @@
-# Aliases for interactive shells, grouped by purpose and sorted by name within
-# each group. Functions live in functions.zsh.
+# Aliases for interactive shells, grouped by purpose and sorted by name within each group. Functions live in
+# functions.zsh.
 [[ -o interactive ]] || return 0
 
 # Shell
@@ -37,8 +37,8 @@ alias cd6='cd ../../../../../..'          # go up six directory levels
 alias cd7='cd ../../../../../../..'       # go up seven directory levels
 alias cd8='cd ../../../../../../../..'    # go up eight directory levels
 alias cd9='cd ../../../../../../../../..' # go up nine directory levels
-alias cdl='cd ~/Downloads'                # go to Downloads
-alias cdt='cd ~/Desktop'                  # go to Desktop
+alias cdl='cd "$HOME/Downloads"'          # go to Downloads
+alias cdt='cd "$HOME/Desktop"'            # go to Desktop
 
 # Network
 # Short names for the functions in functions.zsh
@@ -56,7 +56,9 @@ fi
 
 # Tools
 # Git, tmux, and other tools
+alias gitcm='git commit'                     # commit
 alias githash='git rev-parse --short=8 HEAD' # short hash of the current commit
+alias gs='git status'                        # status; `command gs` runs Ghostscript
 alias tmuxa='tmux attach -d -t'              # tmuxa SESSION: attach, detaching other clients
 alias tree='tree -C'                         # color output, even when piped
 

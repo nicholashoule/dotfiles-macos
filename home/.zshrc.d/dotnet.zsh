@@ -5,8 +5,8 @@
 export DOTNET_CLI_TELEMETRY_OPTOUT=${DOTNET_CLI_TELEMETRY_OPTOUT:-1}
 export DOTNET_NOLOGO=${DOTNET_NOLOGO:-1}
 
-# A user install from the install-dotnet.sh helper lives in ~/.dotnet and goes first
-# on PATH; the official installer package already puts dotnet on PATH.
+# A user install from the install-dotnet.sh helper lives in ~/.dotnet and goes first on PATH; the official installer
+# package already puts dotnet on PATH.
 dotnet_dir="$HOME/.dotnet"
 if [[ -x $dotnet_dir/dotnet ]]; then
     export DOTNET_ROOT=${DOTNET_ROOT:-$dotnet_dir}

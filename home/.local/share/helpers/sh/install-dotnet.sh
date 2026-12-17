@@ -1,19 +1,16 @@
 #!/usr/bin/env bash
-# Install a .NET SDK for the current user with Microsoft's dotnet-install script,
-# and Microsoft's dotnet-core-uninstall tool beside it.
+# Install a .NET SDK for the current user with Microsoft's dotnet-install script, and Microsoft's dotnet-core-uninstall
+# tool beside it.
 # Author: Nicholas Houle (https://github.com/nicholashoule)
 #
 # Usage: install-dotnet.sh [RELEASE | VERSION] [DOTNET-INSTALL OPTION...]
 #
-# Installs into ~/.dotnet (or $DOTNET_INSTALL_DIR, or -i/--install-dir DIR). The
-# optional first argument picks what to install, as a shorthand for
-# dotnet-install's --channel or --version: LTS or STS, a release such as 10.0
-# (or just 10), a feature band such as 10.0.1xx, or an exact SDK version such as
-# 10.0.100. Without it, that is the latest LTS SDK. Other options pass through,
-# for example `--runtime aspnetcore` or `--dry-run`. A copy of dotnet-install.sh
-# stays in the install directory for later installs, and so does
-# dotnet-core-uninstall, which lists and removes SDKs; it is optional, so a
-# failed download is reported but not fatal.
+# Installs into ~/.dotnet (or $DOTNET_INSTALL_DIR, or -i/--install-dir DIR). The optional first argument picks what to
+# install, as a shorthand for dotnet-install's --channel or --version: LTS or STS, a release such as 10.0 (or just 10),
+# a feature band such as 10.0.1xx, or an exact SDK version such as 10.0.100. Without it, that is the latest LTS SDK.
+# Other options pass through, for example `--runtime aspnetcore` or `--dry-run`. A copy of dotnet-install.sh stays in
+# the install directory for later installs, and so does dotnet-core-uninstall, which lists and removes SDKs; it is
+# optional, so a failed download is reported but not fatal.
 # dotnet.zsh puts ~/.dotnet on PATH; nothing here edits shell startup files.
 # Exit status: 0 on success, 1 on failure, 2 for usage errors.
 # Runs on the macOS system Bash 3.2.
@@ -24,14 +21,19 @@ set -euo pipefail
 # Global variables
 readonly INSTALL_URL='https://dot.net/v1/dotnet-install.sh'
 readonly UNINSTALL_URL='https://github.com/dotnet/cli-lab/releases/latest/download'
-# The forms of the first argument: a major version becomes a release (10 is
-# 10.0); LTS, STS, a release, or a feature band is a channel; the rest is an
-# exact version, with a preview suffix allowed (10.0.100-rc.2.25502.107).
+# The forms of the first argument: a major version becomes a release (10 is 10.0); LTS, STS, a release, or a feature
+# band is a channel; the rest is an exact version, with a preview suffix allowed (10.0.100-rc.2.25502.107).
 readonly MAJOR_RE='^[0-9]+$'
 readonly CHANNEL_RE='^([Ll][Tt][Ss]|[Ss][Tt][Ss]|[0-9]+\.[0-9]+(\.[0-9]xx)?)$'
 readonly VERSION_RE='^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'
 INSTALL_DIR=${DOTNET_INSTALL_DIR:-$HOME/.dotnet}
 TMP_DIR=''
+
+# die prints an error message and exits with status 1.
+die() {
+    printf 'install-dotnet.sh: %s\n' "$1" >&2
+    exit 1
+}
 
 # usage prints how to run the helper.
 usage() {
@@ -51,12 +53,6 @@ usage_error() {
     exit 2
 }
 
-# die prints an error message and exits with status 1.
-die() {
-    printf 'install-dotnet.sh: %s\n' "$1" >&2
-    exit 1
-}
-
 # cleanup removes the temporary directory if it exists.
 cleanup() {
     if [[ -n $TMP_DIR && -d $TMP_DIR ]]; then
@@ -70,8 +66,7 @@ fetch() {
         --retry 3 --output "$2" "$1"
 }
 
-# uninstall_asset prints the dotnet-core-uninstall archive name for this Mac's
-# CPU, and fails on any other system.
+# uninstall_asset prints the dotnet-core-uninstall archive name for this Mac's CPU, and fails on any other system.
 uninstall_asset() {
     case $(uname -s)/$(uname -m) in
         Darwin/arm64) printf 'dotnet-core-uninstall-osx-arm64.tar.gz\n' ;;
@@ -80,8 +75,8 @@ uninstall_asset() {
     esac
 }
 
-# install_uninstall_tool downloads dotnet-core-uninstall into INSTALL_DIR. The
-# tool is optional, so each failure is reported and the install still succeeds.
+# install_uninstall_tool downloads dotnet-core-uninstall into INSTALL_DIR. The tool is optional, so each failure is
+# reported and the install still succeeds.
 install_uninstall_tool() {
     local asset
     if ! asset=$(uninstall_asset); then
@@ -100,9 +95,8 @@ install_uninstall_tool() {
     printf 'Installed dotnet-core-uninstall in %s\n' "$INSTALL_DIR"
 }
 
-# main turns the optional release or version into dotnet-install's option,
-# checks the other options, downloads the installer to a file, checks it, and
-# installs the SDK, then the uninstall tool.
+# main turns the optional release or version into dotnet-install's option, checks the other options, downloads the
+# installer to a file, checks it, and installs the SDK, then the uninstall tool.
 main() {
     local installer i release='' dry_run=false custom_dir=false
     local -a args=() selector=()
@@ -126,9 +120,8 @@ main() {
     if [[ $# -gt 0 ]]; then
         args=("$@")
     fi
-    # A directory given to dotnet-install (-i, --install-dir, -InstallDir) is used
-    # for everything here too, so the SDK, the installer copy, and the uninstall
-    # tool end up together, and no second --install-dir is added.
+    # A directory given to dotnet-install (-i, --install-dir, -InstallDir) is used for everything here too, so the SDK,
+    # the installer copy, and the uninstall tool end up together, and no second --install-dir is added.
     for ((i = 0; i < ${#args[@]}; i++)); do
         case ${args[i]} in
             --dry-run) dry_run=true ;;
@@ -151,8 +144,8 @@ main() {
     trap cleanup EXIT
     TMP_DIR=$(mktemp -d)
     installer="$TMP_DIR/dotnet-install.sh"
-    # A file, not a pipe into bash: a failed or cut-off download stops here
-    # instead of running nothing, or half a script, and reporting success.
+    # A file, not a pipe into bash: a failed or cut-off download stops here instead of running nothing, or half a
+    # script, and reporting success.
     fetch "$INSTALL_URL" "$installer" || die "could not download $INSTALL_URL"
     [[ $(head -c 2 "$installer") == '#!' ]] || die "the download from $INSTALL_URL is not a script"
 

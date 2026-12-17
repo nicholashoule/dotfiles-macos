@@ -1,0 +1,13 @@
+#compdef go
+# Completes go's commands, those of go help, mod, telemetry, and work, and then file names. Go writes no completion of
+# its own.
+# https://pkg.go.dev/cmd/go
+local -a commands=(bug build clean doc env fix fmt generate get help install list mod run telemetry test tool version vet work)
+case $CURRENT:${words[2]-} in
+    2:*) compadd -a commands ;;
+    3:help) compadd -a commands ;;
+    3:mod) compadd download edit graph init tidy vendor verify why ;;
+    3:telemetry) compadd local off on ;;
+    3:work) compadd edit init sync use vendor ;;
+    *) _default ;;
+esac
