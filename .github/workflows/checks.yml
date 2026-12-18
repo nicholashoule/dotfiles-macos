@@ -22,10 +22,25 @@ jobs:
           command -v shellcheck >/dev/null || brew install shellcheck
           shellcheck home/.local/share/helpers/sh/*.sh scripts/*.sh tests/check.sh .githooks/pre-commit
 
+      # homeskillet's macOS release, run only once it matches the SHA-256 its release's SHA256SUMS lists. Raise the
+      # version when homeskillet releases a new one; the README names the oldest the checks support.
+      - name: Download homeskillet
+        env:
+          HOMESKILLET_VERSION: v0.6.1
+        run: |
+          dir=$(mktemp -d)
+          base="https://github.com/nicholashoule/homeskillet/releases/download/$HOMESKILLET_VERSION"
+          curl -fsSL --proto '=https' -o "$dir/homeskillet-darwin-arm64" "$base/homeskillet-darwin-arm64"
+          curl -fsSL --proto '=https' -o "$dir/SHA256SUMS" "$base/SHA256SUMS"
+          (cd "$dir" && grep ' homeskillet-darwin-arm64$' SHA256SUMS | shasum -a 256 --check --strict)
+          chmod +x "$dir/homeskillet-darwin-arm64"
+          "$dir/homeskillet-darwin-arm64" version
+          echo "HOMESKILLET=$dir/homeskillet-darwin-arm64" >>"$GITHUB_ENV"
+
       # The system Bash 3.2 drives the checks, the helpers, the secret scan, and the hook; the system zsh runs the
       # startup files.
       - name: Regression checks
-        run: /bin/bash tests/check.sh
+        run: /bin/bash tests/check.sh "$HOMESKILLET"
 
   secrets:
     runs-on: ubuntu-latest

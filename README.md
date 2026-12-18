@@ -502,7 +502,11 @@ shellcheck home/.local/share/helpers/sh/*.sh scripts/*.sh tests/check.sh .githoo
 and VS Code, so it installs nothing and never reads or changes your real home or Git config. A check whose tool is
 missing, such as vim, tmux, or Oh My Posh, is reported as skipped. It stops at the first failure and exits 0 when every
 check passes, 1 when one fails, and 2 on a usage error. ShellCheck has no zsh mode, so zsh files are checked with `zsh
--n`. GitHub Actions runs both on macOS on every push and pull request.
+-n`.
+
+GitHub Actions runs the checks and ShellCheck on macOS on every push and pull request, with the homeskillet release
+`HOMESKILLET_VERSION` in [checks.yml](.github/workflows/checks.yml) names; raise it when homeskillet releases a new
+version.
 
 [.pre-commit-config.yaml](.pre-commit-config.yaml) adds optional checks for [pre-commit](https://pre-commit.com), such
 as YAML and JSON syntax, whitespace, executable bits, private keys, and emoji

@@ -94,6 +94,8 @@ configuration does; this file says how to change it without breaking its guarant
   files; run `pre-commit run --all-files` to check every file (and `pre-commit autoupdate` to refresh its revs). The
   hook skips that file's ShellCheck hook by its id, `shellcheck`, so keep that id if you replace the hook. Keep zsh
   files out of its ShellCheck hook, and keep scripts with a shebang executable.
+- Raise `HOMESKILLET_VERSION` in CI as homeskillet releases. Use a feature from a release later than the README's
+  minimum only in the same change that raises that minimum.
 - Before finishing, run (on Linux, run the first in the container the README describes):
 
 ```sh
