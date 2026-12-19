@@ -95,6 +95,13 @@ are already linked take effect at once, in new shells; there is nothing to reins
 step, or run `brew-bundle.sh`, to install and upgrade what `~/.Brewfile` lists. `homeskillet update` updates homeskillet
 itself (see [Install](#install)).
 
+`reload` applies the changes in the shell you are in. It replaces the shell with a new zsh of the same kind, login or
+not, after saving its history, and refuses while the shell has jobs. Exported variables carry over, so one the dotfiles
+no longer set, or whose default they change, keeps its old value until you open a new terminal. Leave a Python virtual
+environment first, since its `deactivate` command and its place on PATH do not carry over. In VS Code's terminal, its
+shell integration, such as the marks beside commands, is off after `reload` until you open a new one, since VS Code
+loads it only as it starts the shell.
+
 To uninstall, unlink, then restore anything you backed up:
 
 ```sh
@@ -134,11 +141,12 @@ so the Homebrew helpers look for `brew` there themselves and work right after th
 | `vscode-settings` | [init-vscode.sh](home/.local/share/helpers/sh/init-vscode.sh): no extension recommendations, no telemetry, and Ctrl+C and Ctrl+V in VS Code's terminal | it has succeeded with the helper as it is |
 | `go` | [install-go.sh](home/.local/share/helpers/sh/install-go.sh): the newest patch of the Go release one behind the latest into `~/.local/share/go`, checked against go.dev's SHA-256, with `go` and `gofmt` linked into `~/.local/bin` | `go` is on PATH |
 
-The installers download from the internet, so read each step before approving it. The helpers that download save the
-official installer to a file, check that it is a script, and stop if the download fails, instead of piping it into a
-shell. A helper that finds its tool already installed does nothing, so a step offered again before a new shell has
-Homebrew on PATH is safe to approve. Homebrew's installer ends by suggesting lines to add to `~/.zprofile`; skip them,
-because `.zprofile` already runs `brew shellenv` and the lines would be written into this repository through the link.
+The installers download from the internet, so read each step before approving it. The helpers that download try again
+after a timeout or a temporary server error, save the official installer to a file, check that it is a script, and stop
+if the download fails, instead of piping it into a shell. A helper that finds its tool already installed does nothing,
+so a step offered again before a new shell has Homebrew on PATH is safe to approve. Homebrew's installer ends by
+suggesting lines to add to `~/.zprofile`; skip them, because `.zprofile` already runs `brew shellenv` and the lines
+would be written into this repository through the link.
 
 [home/.Brewfile](home/.Brewfile) installs command-line tools, ShellCheck, tmux, and the MesloLGL Nerd Font, and upgrades
 Oh My Posh where its own step installed it. Casks go to `~/Applications` and must have checksums. Decline `brew-bundle`
@@ -282,10 +290,10 @@ aliases, functions, completions, and the prompt load only in interactive shells.
 | Snippet | Always applied | Interactive shells |
 | --- | --- | --- |
 | [00-completion.zsh](home/.zshrc.d/00-completion.zsh) | — | `lazy_completion`, for the other snippets and `local.zsh` |
-| [aliases.zsh](home/.zshrc.d/aliases.zsh) | — | aliases: `l`, `la`, `ll`, `hist`, `sudo`, `gs` (`git status`), `gitcm` (`git commit`), `githash`, `tmuxa`, `tree`, `vi` for vim, directory shortcuts (`..` to `.....`, `cd1` to `cd9`, `cdl`, `cdt`), GNU names such as `md5sum` when missing, and macOS ones such as `update`, `flush`, and `afk` |
+| [aliases.zsh](home/.zshrc.d/aliases.zsh) | — | aliases: `l`, `la`, `ll`, `hist`, `sudo`, `gs` (`git status`), `gitcm` (`git commit`), `githash`, `tmuxa`, `tree`, `vi` for vim, directory shortcuts (`..` to `.....`, `cd1` to `cd9`, `cddl` to Downloads, `cdt` to the Desktop), GNU names such as `md5sum` when missing, and macOS ones such as `update`, `flush`, and `afk` |
 | [aws.zsh](home/.zshrc.d/aws.zsh) | `AWS_REGION` and `AWS_DEFAULT_REGION` follow each other when one is set; otherwise your profile's region applies | `aws` completion |
 | [dotnet.zsh](home/.zshrc.d/dotnet.zsh) | .NET telemetry and first-run banner off; `~/.dotnet` and its global tools added to PATH when present | `dotnet` completion |
-| [functions.zsh](home/.zshrc.d/functions.zsh) | — | shell: `hgrep`, `paths`, `timer`; network: `allips`, `localip`, `publicip`, `sshfingerprint`; text: `urlencode`; terminal: `colors`, `truecolor` |
+| [functions.zsh](home/.zshrc.d/functions.zsh) | — | shell: `cdl` (`cd`, then `ls`), `hgrep`, `paths`, `reload`, `timer`; network: `allips`, `localip`, `publicip`, `sshfingerprint`; text: `urlencode`; terminal: `colors`, `truecolor` |
 | [gcp.zsh](home/.zshrc.d/gcp.zsh) | gcloud surveys and usage reporting off; `~/google-cloud-sdk/bin` added to PATH when present | `gcloud` completion for that install or the Homebrew cask |
 | [golang.zsh](home/.zshrc.d/golang.zsh) | `GOBIN`, or the first `GOPATH` entry's `bin`, added to PATH; Go telemetry off | — |
 | [history.zsh](home/.zshrc.d/history.zsh) | 100,000 entries with start times and durations, no duplicates, saved as each command finishes; every command also goes, with its time, to an archive that `hgrep` searches | — |

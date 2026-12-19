@@ -37,7 +37,7 @@ alias cd6='cd ../../../../../..'          # go up six directory levels
 alias cd7='cd ../../../../../../..'       # go up seven directory levels
 alias cd8='cd ../../../../../../../..'    # go up eight directory levels
 alias cd9='cd ../../../../../../../../..' # go up nine directory levels
-alias cdl='cd "$HOME/Downloads"'          # go to Downloads
+alias cddl='cd "$HOME/Downloads"'         # go to Downloads; cdl, in functions.zsh, changes to a directory and lists it
 alias cdt='cd "$HOME/Desktop"'            # go to Desktop
 
 # Network

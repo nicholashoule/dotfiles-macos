@@ -82,7 +82,7 @@ main() {
     # A file, not a pipe into bash: a failed or cut-off download stops here instead of running nothing, or half a
     # script, and reporting success.
     curl --disable --fail --silent --show-error --location --proto '=https' --tlsv1.2 \
-        --output "$installer" "$INSTALL_URL" || die "could not download $INSTALL_URL"
+        --retry 3 --output "$installer" "$INSTALL_URL" || die "could not download $INSTALL_URL"
     [[ $(head -c 2 "$installer") == '#!' ]] || die "the download from $INSTALL_URL is not a script"
 
     bash "$installer"

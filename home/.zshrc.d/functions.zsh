@@ -26,6 +26,15 @@ __dotfiles_usage() {
 # }}}
 
 # Shell {{{
+# cdl [DIRECTORY]
+# Changes to DIRECTORY, or to the home directory, as cd does, and lists it. When cd fails, lists nothing and returns its
+# status. Written with the word function, as reload is, so an alias of that name in an open shell does not stop this
+# file from being read again.
+function cdl {
+    (( $# <= 1 )) || { __dotfiles_usage 'cdl [DIRECTORY]'; return; }
+    cd -- "$@" && command ls
+}
+
 # hgrep PATTERN
 # Searches every saved command for PATTERN (a grep pattern), ignoring case, and prints each match with the date and time
 # it started. It reads the history archive (see history.zsh), which keeps the commands the live history has dropped, or
@@ -66,6 +75,28 @@ hgrep() {
 # Prints PATH one entry per line, as it is now. Pure zsh, so it works even when PATH itself is broken.
 paths() {
     print -rl -- $path
+}
+
+# reload
+# Replaces this shell with a new zsh of the same kind, login or not, so edited or newly linked dotfiles take effect
+# without opening another terminal: the zsh SHELL names, if it is still there, else the first on PATH, else /bin/zsh.
+# zsh saves the history before exec, as it does at exit. Exported variables carry over, so one the dotfiles no longer
+# set, or whose default they change, keeps its value until a new terminal. A shell with jobs is left alone: replacing it
+# would orphan them.
+function reload {
+    local shell=$SHELL
+    (( $# == 0 )) || { __dotfiles_usage 'reload'; return; }
+    zmodload -F zsh/parameter p:jobstates
+    if (( ${#jobstates} )); then
+        print -ru2 -- 'reload: this shell has jobs; finish them first (jobs lists them)'
+        return 1
+    fi
+    [[ ${shell:t} == zsh && -x $shell ]] || shell=${commands[zsh]:-/bin/zsh}
+    if [[ -o login ]]; then
+        exec $shell -l
+    else
+        exec $shell
+    fi
 }
 
 # timer

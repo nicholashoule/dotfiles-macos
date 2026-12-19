@@ -251,6 +251,16 @@ source "$1/.zshenv"
 source "$1/.zprofile"
 printf '%s|%s|%s' "$SHELL_SESSION_HISTORY" "$HOMEBREW_PREFIX" "$PATH"
 ZSH
+    # A login shell started from another one runs brew shellenv again, here a stub's.
+    cat >"$home/brew" <<'STUB'
+#!/bin/sh
+echo 'export INFOPATH="/brew/share/info:${INFOPATH:-}";'
+STUB
+    chmod +x "$home/brew"
+    expect ".zprofile INFOPATH" 'INFOPATH=/brew/share/info:/mine' "$home" INFOPATH=/mine -- "$REPO/home/.zprofile" "$home/brew" <<'ZSH'
+for attempt in 1 2; do source <(print -r -- "${$(<$1)/\/opt\/homebrew\/bin\/brew/$2}"); done
+/usr/bin/env | while read -r line; do [[ $line != INFOPATH=* ]] || print -rn -- $line; done
+ZSH
 }
 
 # Every ~/.zshrc.d snippet is silent and leaves PATH alone when its tool is missing.
@@ -425,11 +435,11 @@ check_gcloud_path() {
     local home
     home=$(new_home)
     mkdir -p "$home/google-cloud-sdk/bin"
-    expect "gcp.zsh PATH, archive install" "$home/google-cloud-sdk/bin:/nonexistent" \
+    expect "gcp.zsh PATH, archive install" "$home/google-cloud-sdk/bin:/brew/bin:/nonexistent" \
         "$home" -- "$REPO/home/.zshrc.d/gcp.zsh" <<'ZSH'
-for attempt in 1 2; do
-    source "$1"
-done
+source "$1"
+path=(/brew/bin $path) # as in a login shell started from another shell
+source "$1"
 printf '%s' "$PATH"
 ZSH
 }
@@ -443,11 +453,11 @@ check_dotnet_path() {
     : >"$home/.dotnet/dotnet"
     chmod +x "$home/.dotnet/dotnet"
     expect "dotnet.zsh PATH, user install" \
-        "$home/.dotnet:/nonexistent:$home/.dotnet/tools $home/.dotnet" \
+        "$home/.dotnet:/brew/bin:/nonexistent:$home/.dotnet/tools $home/.dotnet" \
         "$home" -- "$REPO/home/.zshrc.d/dotnet.zsh" <<'ZSH'
-for attempt in 1 2; do
-    source "$1"
-done
+source "$1"
+path=(/brew/bin $path) # as in a login shell started from another shell
+source "$1"
 printf '%s %s' "$PATH" "$DOTNET_ROOT"
 ZSH
 }
@@ -628,6 +638,65 @@ ssh-keygen() { print -r -- 'ssh-keygen ran without keys' }
 message=$(sshfingerprint host.invalid 2>&1)
 print -rn -- "$message ($?)|"
 print -rn -- "$(( ${#aliases} - before ))"
+ZSH
+    # reload replaces the shell with the zsh SHELL names, or else, as when that one is gone, the first on PATH, here stubs
+    # that say which ran, with what, and where, and a login shell with a login shell; "returned" after that would mean the
+    # shell was not replaced. The job is zselect waiting, since sleep is not on PATH; reload runs in this shell for it,
+    # because a subshell has no jobs, and its message goes through a file. Aliases of the same names do not stop the file
+    # from being read to its end.
+    mkdir -p "$home/bin" "$home/other" "$home/start"
+    cat >"$home/bin/zsh" <<'STUB'
+#!/bin/sh
+printf '%s ran%s in %s' "${0#"$HOME/"}" "${1:+ $1}" "${PWD##*/}"
+STUB
+    cp "$home/bin/zsh" "$home/other/zsh"
+    chmod +x "$home/bin/zsh" "$home/other/zsh"
+    expect "reload" \
+        'truecolor: function|usage: reload (2)|reload: this shell has jobs; finish them first (jobs lists them) (1)|other/zsh ran in start|bin/zsh ran in start|bin/zsh ran in start|other/zsh ran -l in start' \
+        "$home" -- "$REPO/home/.zshrc.d/functions.zsh" "$ZSH_BIN" <<'ZSH'
+code=$(print -r -- "${$(<$1)/'[[ -o interactive ]] || return 0'/}")
+alias cdl='echo old' reload='echo old'
+source <(print -r -- $code)
+unalias cdl reload
+print -rn -- "$(whence -w truecolor)|"
+cd $HOME/start
+message=$(reload now 2>&1)
+print -rn -- "$message ($?)|"
+zmodload zsh/zselect
+zselect -t 3000 &
+reload 2>$HOME/message
+result=$?
+print -rn -- "$(<$HOME/message) ($result)|"
+kill %1
+wait
+path=($HOME/bin)
+for SHELL in $HOME/other/zsh /bin/sh $HOME/gone/zsh; do
+    print -rn -- "$(reload; print -n ' and returned')|"
+done
+export SHELL=$HOME/other/zsh
+print -rn -- "$("$2" -f -l -c "$code"$'\nreload; print -n " and returned"')"
+ZSH
+}
+
+# check_cd_shortcuts checks that cdl lists the directory it changes to, and nothing when cd fails, and that cddl goes to
+# Downloads.
+check_cd_shortcuts() {
+    local home
+    home=$(new_home)
+    mkdir -p "$home/core" "$home/list/sub" "$home/Downloads"
+    ln -s "$(command -v ls)" "$home/core/ls"
+    expect "cdl" 'sub|list|1 list|usage: cdl [DIRECTORY] (2)|Downloads' "$home" PATH="$home/core" -- \
+        "$REPO/home/.zshrc.d/functions.zsh" "$REPO/home/.zshrc.d/aliases.zsh" <<'ZSH'
+for file in "$@"; do source <(print -r -- "${$(<$file)/'[[ -o interactive ]] || return 0'/}"); done
+print -rn -- "$(cdl $HOME/list)|"
+cdl $HOME/list >/dev/null
+print -rn -- "${PWD:t}|"
+cdl $HOME/none 2>/dev/null
+print -rn -- "$? ${PWD:t}|"
+message=$(cdl a b 2>&1)
+print -rn -- "$message ($?)|"
+cddl
+print -rn -- "${PWD:t}"
 ZSH
 }
 
@@ -910,10 +979,14 @@ make_stubs() {
 # Logs the URL to ~/curl.log and copies $CURL_SOURCE (or, for a .tar.gz URL, $CURL_TARBALL, or the file named like the
 # URL's last part in $CURL_FILES) to the --output file, or fails like `curl --fail` on a 404 when that is unset or
 # CURL_FAIL is set. It refuses a call whose first option is not --disable, which keeps ~/.curlrc from changing how a
-# helper downloads.
+# helper downloads, or without --retry 3, which keeps a short network problem from stopping an install.
 out='' url='' source=''
 if [[ ${1-} != --disable ]]; then
     echo 'stub curl: --disable must be the first option' >&2
+    exit 2
+fi
+if [[ " $* " != *' --retry 3 '* ]]; then
+    echo 'stub curl: --retry 3 is missing' >&2
     exit 2
 fi
 while [[ $# -gt 0 ]]; do
@@ -2043,6 +2116,7 @@ main() {
     check_vscode_settings
     check_aliases
     check_functions
+    check_cd_shortcuts
     check_localip
     check_secret_scan
     check_pre_commit_hook

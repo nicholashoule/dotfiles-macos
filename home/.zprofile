@@ -12,9 +12,11 @@
 # needs to happen at login.
 
 # Homebrew lives in /opt/homebrew on Apple silicon and /usr/local on Intel. `brew shellenv` sets HOMEBREW_PREFIX and
-# puts brew's directories first on PATH; its output runs only if brew produced it successfully.
+# puts brew's directories first on PATH; its output runs only if brew produced it successfully. It also adds to INFOPATH
+# each time, so typeset -U keeps the entries unique in a login shell started from another shell.
 for brew_bin in /opt/homebrew/bin/brew /usr/local/bin/brew; do
     if [[ -x $brew_bin ]] && brew_env=$("$brew_bin" shellenv); then
+        typeset -TU INFOPATH infopath
         eval "$brew_env"
         break
     fi
