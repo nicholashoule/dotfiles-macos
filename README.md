@@ -138,12 +138,12 @@ so the Homebrew helpers look for `brew` there themselves and work right after th
 | `vscode-settings` | [init-vscode.sh](home/.local/share/helpers/sh/init-vscode.sh): no extension recommendations, no telemetry, and Ctrl+C and Ctrl+V in VS Code's terminal | it has succeeded with the helper as it is |
 | `go` | [install-go.sh](home/.local/share/helpers/sh/install-go.sh): the newest patch of the Go release one behind the latest into `~/.local/share/go`, checked against go.dev's SHA-256, with `go` and `gofmt` linked into `~/.local/bin` | `go` is on PATH |
 
-The installers download from the internet, so read each step before approving it. The helpers that download save the
-official installer to a file, check that it is a script, and, if the download still fails after a few tries, stop,
-instead of piping it into a shell. A helper that finds its tool already installed does nothing, so a step offered again
-before a new shell has Homebrew on PATH is safe to approve. Homebrew's installer ends by suggesting lines to add to
-`~/.zprofile`; skip them, because `.zprofile` already runs `brew shellenv` and the lines would be written into this
-repository through the link.
+The installers download from the internet, so read each step before approving it. The helpers that download try again
+after a timeout or a temporary server error, save the official installer to a file, check that it is a script, and stop
+if the download fails, instead of piping it into a shell. A helper that finds its tool already installed does nothing,
+so a step offered again before a new shell has Homebrew on PATH is safe to approve. Homebrew's installer ends by
+suggesting lines to add to `~/.zprofile`; skip them, because `.zprofile` already runs `brew shellenv` and the lines
+would be written into this repository through the link.
 
 [home/.Brewfile](home/.Brewfile) installs command-line tools, ShellCheck, tmux, and the MesloLGL Nerd Font, and upgrades
 Oh My Posh where its own step installed it. Casks go to `~/Applications` and must have checksums. Decline `brew-bundle`
