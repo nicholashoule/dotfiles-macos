@@ -622,11 +622,12 @@ ZSH
         "$home" PATH="$home/core" -- "$REPO/home/.zshrc.d/aliases.zsh" <<'ZSH'
 source <(print -r -- "${$(<$1)/'[[ -o interactive ]] || return 0'/}")
 cd $HOME/list
-# names NAME prints NAME and the name at the end of each line on stdin, except the directory itself and its parent.
+# names NAME prints NAME and the name at the end of each line on stdin, except the directory itself and its parent. In
+# the long format, ls -F marks a link with @ on macOS, and GNU ls does not.
 names() {
     local line list=$1
     while IFS= read -r line; do
-        line=${line%% -> *}
+        [[ $line != *' -> '* ]] || line=${${line%% -> *}%@}
         case ${line##* } in
             (.|..|./|../) ;;
             (*) [[ $line == 'total '* ]] || list+=" ${line##* }" ;;
