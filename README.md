@@ -97,7 +97,10 @@ itself (see [Install](#install)).
 
 `reload` applies the changes in the shell you are in. It replaces the shell with a new zsh of the same kind, login or
 not, after saving its history, and refuses while the shell has jobs. Exported variables carry over, so one the dotfiles
-no longer set stays until you open a new terminal.
+no longer set, or whose default they change, keeps its old value until you open a new terminal. Leave a Python virtual
+environment first, since its `deactivate` command and its place on PATH do not carry over. In VS Code's terminal, its
+shell integration, such as the marks beside commands, is off after `reload` until you open a new one, since VS Code
+loads it only as it starts the shell.
 
 To uninstall, unlink, then restore anything you backed up:
 

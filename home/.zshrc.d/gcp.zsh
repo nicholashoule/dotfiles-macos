@@ -13,11 +13,12 @@ export CLOUDSDK_CORE_DISABLE_USAGE_REPORTING=${CLOUDSDK_CORE_DISABLE_USAGE_REPOR
 # export CLOUDSDK_COMPUTE_ZONE=${CLOUDSDK_COMPUTE_ZONE:-us-central1-a}
 # export GOOGLE_CLOUD_PROJECT=${GOOGLE_CLOUD_PROJECT:-example-project}  # client libraries
 
-# An archive install in ~/google-cloud-sdk is wired up here, so install.sh need not edit ~/.zshrc. The Homebrew cask
-# already links gcloud; only its completion script is loaded.
+# An archive install in ~/google-cloud-sdk is wired up here, so install.sh need not edit ~/.zshrc. It goes first on
+# PATH, also when it is there already, as ~/.dotnet does in dotnet.zsh. The Homebrew cask already links gcloud; only its
+# completion script is loaded.
 gcloud_sdk="$HOME/google-cloud-sdk"
 if [[ -d $gcloud_sdk/bin ]]; then
-    (( ${path[(Ie)$gcloud_sdk/bin]} )) || path=("$gcloud_sdk/bin" $path)
+    path=("$gcloud_sdk/bin" ${path:#$gcloud_sdk/bin})
 elif [[ -n ${HOMEBREW_PREFIX-} && -d $HOMEBREW_PREFIX/share/google-cloud-sdk ]]; then
     gcloud_sdk="$HOMEBREW_PREFIX/share/google-cloud-sdk"
 fi
