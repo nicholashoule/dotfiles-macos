@@ -629,6 +629,57 @@ message=$(sshfingerprint host.invalid 2>&1)
 print -rn -- "$message ($?)|"
 print -rn -- "$(( ${#aliases} - before ))"
 ZSH
+    # reload replaces the shell with the zsh SHELL names, or else the first on PATH, here a stub that says it ran and
+    # with what, and a login shell with a login shell. The job is zselect waiting, since sleep is not on PATH; reload
+    # runs in this shell for it, because a subshell has no jobs, and its message goes through a file.
+    mkdir -p "$home/bin"
+    cat >"$home/bin/zsh" <<'STUB'
+#!/bin/sh
+printf 'stub ran%s' "${1:+ $1}"
+STUB
+    chmod +x "$home/bin/zsh"
+    expect "reload" \
+        'usage: reload (2)|reload: this shell has jobs; finish them first (jobs lists them) (1)|stub ran|stub ran|stub ran -l' \
+        "$home" -- "$REPO/home/.zshrc.d/functions.zsh" "$home/bin/zsh" "$ZSH_BIN" <<'ZSH'
+code=$(print -r -- "${$(<$1)/'[[ -o interactive ]] || return 0'/}")
+eval "$code"
+message=$(reload now 2>&1)
+print -rn -- "$message ($?)|"
+zmodload zsh/zselect
+zselect -t 3000 &
+reload 2>$HOME/message
+result=$?
+print -rn -- "$(<$HOME/message) ($result)|"
+kill %1
+wait
+SHELL=$2
+print -rn -- "$(reload)|"
+SHELL=/bin/sh path=("${2:h}")
+print -rn -- "$(reload)|"
+print -rn -- "$("$3" -f -l -c "$code"$'\nreload')"
+ZSH
+}
+
+# check_cd_shortcuts checks that cdl lists the directory it changes to, and nothing when cd fails, and that cddl goes to
+# Downloads.
+check_cd_shortcuts() {
+    local home
+    home=$(new_home)
+    mkdir -p "$home/core" "$home/list/sub" "$home/Downloads"
+    ln -s "$(command -v ls)" "$home/core/ls"
+    expect "cdl" 'sub|list|1 list|usage: cdl [DIRECTORY] (2)|Downloads' "$home" PATH="$home/core" -- \
+        "$REPO/home/.zshrc.d/functions.zsh" "$REPO/home/.zshrc.d/aliases.zsh" <<'ZSH'
+for file in "$@"; do source <(print -r -- "${$(<$file)/'[[ -o interactive ]] || return 0'/}"); done
+print -rn -- "$(cdl $HOME/list)|"
+cdl $HOME/list >/dev/null
+print -rn -- "${PWD:t}|"
+cdl $HOME/none 2>/dev/null
+print -rn -- "$? ${PWD:t}|"
+message=$(cdl a b 2>&1)
+print -rn -- "$message ($?)|"
+cddl
+print -rn -- "${PWD:t}"
+ZSH
 }
 
 # localip reads the interface of the default route, or the one it is given, and reports a missing tool (127), incorrect
@@ -910,10 +961,14 @@ make_stubs() {
 # Logs the URL to ~/curl.log and copies $CURL_SOURCE (or, for a .tar.gz URL, $CURL_TARBALL, or the file named like the
 # URL's last part in $CURL_FILES) to the --output file, or fails like `curl --fail` on a 404 when that is unset or
 # CURL_FAIL is set. It refuses a call whose first option is not --disable, which keeps ~/.curlrc from changing how a
-# helper downloads.
+# helper downloads, or without --retry 3, which keeps a short network problem from stopping an install.
 out='' url='' source=''
 if [[ ${1-} != --disable ]]; then
     echo 'stub curl: --disable must be the first option' >&2
+    exit 2
+fi
+if [[ " $* " != *' --retry 3 '* ]]; then
+    echo 'stub curl: --retry 3 is missing' >&2
     exit 2
 fi
 while [[ $# -gt 0 ]]; do
@@ -2043,6 +2098,7 @@ main() {
     check_vscode_settings
     check_aliases
     check_functions
+    check_cd_shortcuts
     check_localip
     check_secret_scan
     check_pre_commit_hook
