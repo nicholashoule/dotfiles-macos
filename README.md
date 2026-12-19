@@ -217,16 +217,19 @@ diff`, then commit and push with Git. On another machine, pull and run `status`,
 updates take effect through existing links; new files need `link`. Keep credentials, tokens, private keys, and
 machine-specific secrets out of Git; [Secrets](#secrets) describes what enforces that.
 
-To stop linking a file, unlink before removing or renaming it, while homeskillet can still find it under `home/`:
+To stop linking a file, remove or rename it under `home/`, then run `link` again, which also removes its old link. To
+remove every link, as before deleting the clone, unlink:
 
 ```sh
 homeskillet unlink --repo . --dry-run
 homeskillet unlink --repo .
 ```
 
-Then remove or rename the file and run `link` again. `unlink` removes only links that point to files under `home/` in
-this clone. It does not remove source files or parent directories, or restore your backups. Unlink before moving or
-deleting the clone, then relink from its new location.
+`unlink` removes only links that point to files under `home/` in this clone. It does not remove source files or parent
+directories, or restore your backups.
+
+After moving the clone, run `link` from its new location, which points the links there. That needs homeskillet v0.7.0 or
+later; with an earlier version, unlink before moving the clone.
 
 Every file is checked before anything changes, so a conflict or missing source prevents every change. Operations are not
 transactional: an I/O failure partway through can leave a partial installation. Resolve the error and rerun the command,
