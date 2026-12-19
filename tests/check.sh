@@ -600,15 +600,55 @@ ZSH
 }
 
 # aliases.zsh defines aliases and no functions. Its interactive-only guard is removed, because the sandbox shell is not
-# interactive.
+# interactive. Each listing alias runs in a directory holding a file, a directory, a hidden directory, and a link to a
+# directory, and the names it lists are compared.
 check_aliases() {
-    local home
+    local home tool
     home=$(new_home)
     expect "aliases.zsh defines aliases only" "gitcm='git commit' githash='git rev-parse --short=8 HEAD' gs='git status'|0" \
         "$home" -- "$REPO/home/.zshrc.d/aliases.zsh" <<'ZSH'
 before=${#functions}
 source <(print -r -- "${$(<$1)/'[[ -o interactive ]] || return 0'/}")
 print -rn -- "$(alias gitcm) $(alias githash) $(alias gs)|$(( ${#functions} - before ))"
+ZSH
+    mkdir -p "$home/core" "$home/list/dir" "$home/list/.hidden"
+    printf '%2048s' '' >"$home/list/file"
+    ln -s dir "$home/list/link"
+    for tool in grep ls; do
+        ln -s "$(command -v "$tool")" "$home/core/$tool"
+    done
+    expect "listing aliases" \
+        "adirs .hidden dir|l dir/ file link|l. .hidden|la .hidden/ dir/ file link|ldirs dir|ll .hidden/ dir/ file link|llsd dir/|llsf file|lsd dir file|lsda .hidden|lsdir dir/ link/|lsf dir file link|2.0K|lsd itself|grep='grep --color=auto' file" \
+        "$home" PATH="$home/core" -- "$REPO/home/.zshrc.d/aliases.zsh" <<'ZSH'
+source <(print -r -- "${$(<$1)/'[[ -o interactive ]] || return 0'/}")
+cd $HOME/list
+# names NAME prints NAME and the name at the end of each line on stdin, except the directory itself and its parent.
+names() {
+    local line list=$1
+    while IFS= read -r line; do
+        line=${line%% -> *}
+        case ${line##* } in
+            (.|..|./|../) ;;
+            (*) [[ $line == 'total '* ]] || list+=" ${line##* }" ;;
+        esac
+    done
+    print -rn -- "$list|"
+}
+adirs | names adirs
+l | names l
+l. | names l.
+la | names la
+ldirs | names ldirs
+ll | names ll
+llsd | names llsd
+llsf | names llsf
+lsd dir file | names lsd
+lsda | names lsda
+lsdir | names lsdir
+lsf | names lsf
+[[ $(ll) == *' 2.0K '* ]] && print -rn -- '2.0K|'
+[[ $(lsd) == d*' .' ]] && print -rn -- 'lsd itself|'
+print -rn -- "$(alias grep) $(lsf | grep file)"
 ZSH
 }
 
