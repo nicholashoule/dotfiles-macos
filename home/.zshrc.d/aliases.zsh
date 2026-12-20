@@ -13,15 +13,20 @@ command -v md5sum >/dev/null || alias md5sum='md5'
 command -v sha1sum >/dev/null || alias sha1sum='shasum'
 
 # Listing
-# BSD ls; CLICOLOR in .zshrc turns on its colors
-alias adirs='print -rl -- *(D/)'  # directory names, hidden ones included
-alias l='ls -lF'                  # long format, with type marks (/ * @)
-alias l.='ls -d .*'               # dotfiles only
-alias la='ls -laF'                # long format, including dotfiles
-alias ldirs='print -rl -- *(/)'   # directory names
-alias ll='ls -aF'                 # all files, short format
-alias llsd="ls -lF | grep '^d'"   # directories only, long format
-alias llsf="ls -lF | grep '^-'"   # regular files only, long format
+# BSD ls; CLICOLOR in .zshrc turns on its colors. adirs and ldirs print one name per line and leave out links to
+# directories.
+alias adirs='print -rl -- *(D/)' # directory names, hidden ones included
+alias l='ls -lF'                 # long format, with type marks (/ * @)
+alias l.='ls -d .*'              # hidden entries
+alias la='ls -laF'               # long format, including dotfiles
+alias ldirs='print -rl -- *(/)'  # directory names
+alias ll='ls -lAhF'              # long format, including hidden files, human-readable sizes
+alias llsd="ls -lF | grep '^d'"  # directories only, long format
+alias llsf="ls -lF | grep '^-'"  # regular files only, long format
+alias lsd='ls -ld'               # the entries named, or else the current directory, long format
+alias lsda='ls -ld .*'           # hidden entries, long format
+alias lsdir='ls -d */'           # directories, and links to them, that are not hidden
+alias lsf='ls -d *'              # entries that are not hidden, files and directories alike
 
 # Directory navigation shortcuts
 alias ..='cd ..'                          # go up one directory level
@@ -55,9 +60,10 @@ if command -v lwp-request >/dev/null; then
 fi
 
 # Tools
-# Git, tmux, and other tools
+# Git, grep, tmux, and other tools
 alias gitcm='git commit'                     # commit
 alias githash='git rev-parse --short=8 HEAD' # short hash of the current commit
+alias grep='grep --color=auto'               # highlight matches
 alias gs='git status'                        # status; `command gs` runs Ghostscript
 alias tmuxa='tmux attach -d -t'              # tmuxa SESSION: attach, detaching other clients
 alias tree='tree -C'                         # color output, even when piped
